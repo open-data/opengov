@@ -13,13 +13,13 @@
             "type": "package",
             "package": {
                 "name": "js-cookie/js-cookie",
-                "version": "3.0.5",
+                "version": "3.0.8",
                 "type": "drupal-library",
                 "extra": {
                     "installer-name": "js-cookie"
                 },
                 "dist": {
-                    "url": "https://registry.npmjs.org/js-cookie/-/js-cookie-3.0.5.tgz",
+                    "url": "https://registry.npmjs.org/js-cookie/-/js-cookie-3.0.8.tgz",
                     "type": "tar"
                 },
                 "license": "MIT"

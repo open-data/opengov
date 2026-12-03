@@ -610,6 +610,16 @@ abstract class AbstractBrowser
         $server = $request->getServer();
         $server = $this->updateServerFromUri($server, $this->redirect);
 
+        // Authorization and Cookie headers MUST NOT follow redirects to another scheme or authority
+        $uri = $this->getAbsoluteUri($this->redirect);
+        if (parse_url($uri, \PHP_URL_SCHEME) !== parse_url($request->getUri(), \PHP_URL_SCHEME) || $this->extractHost($uri) !== $this->extractHost($request->getUri())) {
+            foreach ($server as $key => $value) {
+                if (\in_array(strtolower(str_replace('_', '-', $key)), ['http-authorization', 'http-cookie'], true)) {
+                    unset($server[$key]);
+                }
+            }
+        }
+
         $this->isMainRequest = false;
 
         $response = $this->request($method, $this->redirect, $parameters, $files, $server, $content);
@@ -620,15 +630,25 @@ abstract class AbstractBrowser
     }
 
     /**
-     * @see https://dev.w3.org/html5/spec-preview/the-meta-element.html#attr-meta-http-equiv-refresh
+     * @see https://html.spec.whatwg.org/multipage/semantics.html#shared-declarative-refresh-steps
      */
     private function getMetaRefreshUrl(): ?string
     {
         $metaRefresh = $this->getCrawler()->filter('head meta[http-equiv="refresh"]');
         foreach ($metaRefresh->extract(['content']) as $content) {
-            if (preg_match('/^\s*0\s*;\s*URL\s*=\s*(?|\'([^\']++)|"([^"]++)|([^\'"].*))/i', $content, $m)) {
-                return str_replace("\t\r\n", '', rtrim($m[1]));
+            if (!preg_match('/^[\t\n\f\r ]*+(?:([0-9]++)|(?=\.))[0-9.]*+(?:(?=[;,\t\n\f\r ])[\t\n\f\r ]*+[;,]?[\t\n\f\r ]*+(.*+))?+\z/s', $content, $m)) {
+                continue;
             }
+
+            $url = preg_replace('/^(?:url[\t\n\f\r ]*+=[\t\n\f\r ]*+)?+(?|\'([^\']*+)|"([^"]*+)|(.*+)).*+\z/is', '$1', $m[2] ?? '');
+            $url = str_replace(["\t", "\r", "\n"], '', trim($url, "\x00..\x20"));
+
+            if (preg_match('/^javascript:/i', $url)) {
+                continue;
+            }
+
+            // The first valid refresh wins, and it is followed only when it has a URL and no delay
+            return '' === ltrim($m[1] ?? '', '0') && '' !== $url ? $url : null;
         }
 
         return null;
@@ -651,8 +671,8 @@ abstract class AbstractBrowser
     protected function getAbsoluteUri(string $uri): string
     {
         // already absolute?
-        if (str_starts_with($uri, 'http://') || str_starts_with($uri, 'https://')) {
-            return $uri;
+        if (preg_match('{^https?://}i', $uri, $m)) {
+            return strtolower($m[0]).substr($uri, \strlen($m[0]));
         }
 
         if (!$this->history->isEmpty()) {
@@ -675,7 +695,7 @@ abstract class AbstractBrowser
         }
 
         if ('/' !== $uri[0]) {
-            $path = parse_url($currentUri, \PHP_URL_PATH);
+            $path = parse_url($currentUri, \PHP_URL_PATH) ?? '/';
 
             if (!str_ends_with($path, '/')) {
                 $path = substr($path, 0, strrpos($path, '/') + 1);
@@ -684,7 +704,7 @@ abstract class AbstractBrowser
             $uri = $path.$uri;
         }
 
-        return preg_replace('#^(.*?//[^/?]+)[/?].*$#', '$1', $currentUri).$uri;
+        return preg_replace('{^(.*?//[^/?#]+)[/?#].*$}', '$1', $currentUri).$uri;
     }
 
     /**
