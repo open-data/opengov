@@ -33,7 +33,7 @@ If that folder isn't found, a CDN will be used as fallback, and serve the file.
 This one-liner downloads the file and creates the needed directories, if they don't exist. Assuming the standard `drupal/recommended-project` structure, using a `web`-folder:
 
 ```
-curl --create-dirs -o web/libraries/js-cookie/dist/js.cookie.min.js https://cdn.jsdelivr.net/npm/js-cookie@3.0.5/dist/js.cookie.min.js
+curl --create-dirs -o web/libraries/js-cookie/dist/js.cookie.min.js https://cdn.jsdelivr.net/npm/js-cookie@3.0.8/dist/js.cookie.min.js
 ```
 
 ### Install library via composer (Merge Plugin)

@@ -24,6 +24,7 @@ use function array_map;
 use function array_values;
 use function count;
 use function explode;
+use function get_debug_type;
 use function implode;
 use function is_array;
 use function is_int;
@@ -31,18 +32,18 @@ use function is_object;
 use function lcfirst;
 use function str_replace;
 
-final class Row
+final readonly class Row
 {
     public static function from(mixed $value): Row
     {
         return new self(match (true) {
             is_object($value),
             is_array($value) => $value,
-            default => throw new TypeError('The value must be an array or an object; received '.gettype($value).'.'),
+            default => throw new TypeError('The value must be an array or an object; received '.get_debug_type($value).'.'),
         });
     }
 
-    private function __construct(private readonly array|object $row)
+    private function __construct(private array|object $row)
     {
     }
 
@@ -147,7 +148,7 @@ final class Row
             }
 
             if (method_exists($row, '__call')) {
-                $res[$key] = $object->getMethod('__call')->invoke($row, $methodNameList[1]);
+                $res[$key] = $object->getMethod('__call')->invoke($row, $methodNameList[1], []);
                 continue;
             }
 

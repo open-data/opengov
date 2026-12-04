@@ -15,10 +15,12 @@ namespace League\Csv;
 
 use Closure;
 use Deprecated;
+use SplFileInfo;
+use Throwable;
 
 use function array_map;
-use function array_reduce;
 use function implode;
+use function is_numeric;
 use function str_replace;
 
 use const STREAM_FILTER_WRITE;
@@ -28,43 +30,34 @@ use const STREAM_FILTER_WRITE;
  */
 class Writer extends AbstractCsv implements TabularDataWriter
 {
-    protected const ENCLOSE_ALL = 1;
-    protected const ENCLOSE_NECESSARY = 0;
-    protected const ENCLOSE_NONE = -1;
-
-    protected const STREAM_FILTER_MODE = STREAM_FILTER_WRITE;
+    protected const int STREAM_FILTER_MODE = STREAM_FILTER_WRITE;
     /** @var array<Closure(array): bool> callable collection to validate the record before insertion. */
     protected array $validators = [];
     protected string $newline = "\n";
     protected int $flush_counter = 0;
     protected ?int $flush_threshold = null;
-    protected int $enclose_all = self::ENCLOSE_NECESSARY;
-    /** @var array{0:array<string>,1:array<string>} */
-    protected array $enclosure_replace = [[], []];
+    protected Quoting $quoting = Quoting::Minimal;
 
+    /**
+     * @param non-empty-string $mode the file path open mode
+     * @param resource|null $context the resource context used with a file path or a SplFileInfo object
+     *
+     * @throws UnavailableStream
+     */
+    public static function fromPath(SplFileInfo|string $path, string $mode = 'r+', $context = null): static
+    {
+        return parent::fromPath($path, $mode, $context);
+    }
+
+    /**
+     * @throws InvalidArgument
+     */
     protected function resetProperties(): void
     {
         parent::resetProperties();
 
-        $this->enclosure_replace = [
-            [$this->enclosure, $this->escape.$this->enclosure.$this->enclosure],
-            [$this->enclosure.$this->enclosure, $this->escape.$this->enclosure],
-        ];
-    }
-
-    protected function insertRecord(array $record): int|false
-    {
-        return match ($this->enclose_all) {
-            self::ENCLOSE_ALL => $this->document->fwrite(implode(
-                $this->delimiter,
-                array_map(
-                    fn ($content) => $this->enclosure.$content.$this->enclosure,
-                    str_replace($this->enclosure_replace[0], $this->enclosure_replace[1], $record)
-                )
-            ).$this->newline),
-            self::ENCLOSE_NONE => $this->document->fwrite(implode($this->delimiter, $record).$this->newline),
-            default => $this->document->fputcsv($record, $this->delimiter, $this->enclosure, $this->escape, $this->newline),
-        };
+        Quoting::EscapeOnly !== $this->quoting || '' !== $this->escape || throw new InvalidArgument(Quoting::class.'::'.Quoting::EscapeOnly->name.' cannot be used with an empty escape character.');
+        Quoting::NonNumeric !== $this->quoting || ('.' !== $this->enclosure && '.' !== $this->delimiter) || throw new InvalidArgument(Quoting::class.'::'.Quoting::NonNumeric->name.' cannot be used with "." as delimiter or enclosure.');
     }
 
     /**
@@ -84,76 +77,56 @@ class Writer extends AbstractCsv implements TabularDataWriter
     }
 
     /**
-     * Tells whether new entries will all be enclosed on writing.
+     * Returns the quoting mechanism.
      */
-    public function encloseAll(): bool
+    public function getQuoting(): Quoting
     {
-        return self::ENCLOSE_ALL === $this->enclose_all;
-    }
-
-    /**
-     * Tells whether new entries will be selectively enclosed on writing
-     * if the field content requires encoding.
-     */
-    public function encloseNecessary(): bool
-    {
-        return self::ENCLOSE_NECESSARY === $this->enclose_all;
-    }
-
-    /**
-     * Tells whether new entries will never be enclosed on writing.
-     */
-    public function encloseNone(): bool
-    {
-        return self::ENCLOSE_NONE === $this->enclose_all;
+        return $this->quoting;
     }
 
     /**
      * Adds multiple records to the CSV document.
      * @see Writer::insertOne
      *
-     * @throws CannotInsertRecord
-     * @throws Exception
+     * @throws CannotInsertRecord|Exception|Throwable If the record can not be inserted
      */
     public function insertAll(TabularDataProvider|TabularData|iterable $records): int
     {
-        if ($records instanceof TabularDataProvider) {
-            $records = $records->getTabularData();
+        try {
+            $bytes = 0;
+            foreach (match (true) {
+                $records instanceof TabularDataProvider => $records->getTabularData()->getRecords(),
+                $records instanceof TabularData => $records->getRecords(),
+                default => $records,
+            } as $record) {
+                $bytes += $this->insertOne($record);
+            }
+
+            return $bytes;
+        } finally {
+            $this->flush_counter = 0;
+            $this->document->fflush();
         }
-
-        if ($records instanceof TabularData) {
-            $records = $records->getRecords();
-        }
-
-        $bytes = 0;
-        foreach ($records as $record) {
-            $bytes += $this->insertOne($record);
-        }
-
-        $this->flush_counter = 0;
-        $this->document->fflush();
-
-        return $bytes;
     }
 
     /**
      * Adds a single record to a CSV document.
      *
-     * A record is an array that can contain scalar type values, NULL values
-     * or objects implementing the __toString method.
-     *
-     * @throws CannotInsertRecord If the record can not be inserted
-     * @throws Exception If the record can not be inserted
+     * @throws CannotInsertRecord|Exception|Throwable If the record can not be inserted
      */
     public function insertOne(array $record): int
     {
-        $record = array_reduce($this->formatters, fn (array $record, callable $formatter): array => $formatter($record), $record);
-        $this->validateRecord($record);
+        foreach ($this->formatters as $formatter) {
+            $record = $formatter($record);
+        }
+
+        foreach ($this->validators as $name => $validator) {
+            true === $validator($record) || throw CannotInsertRecord::triggerOnValidation($name, $record);
+        }
+
         /** @var int|false $bytes */
         $bytes = Warning::cloak($this->insertRecord(...), $record);
-        if (false === $bytes) {
-            throw CannotInsertRecord::triggerOnInsertion($record);
-        }
+        false !== $bytes || throw CannotInsertRecord::triggerOnInsertion($record);
 
         if (null === $this->flush_threshold) {
             return $bytes;
@@ -169,15 +142,52 @@ class Writer extends AbstractCsv implements TabularDataWriter
     }
 
     /**
-     * Validates a record.
-     *
-     * @throws CannotInsertRecord If the validation failed
+     * @throws InvalidArgument
      */
-    protected function validateRecord(array $record): void
+    protected function insertRecord(array $record): int|false
     {
-        foreach ($this->validators as $name => $validator) {
-            true === $validator($record) || throw CannotInsertRecord::triggerOnValidation($name, $record);
-        }
+        return match ($this->quoting) {
+            Quoting::Minimal => $this->document->fputcsv($record, $this->delimiter, $this->enclosure, $this->escape, $this->newline),
+            Quoting::All => $this->document->fwrite(implode($this->delimiter, $this->quoteAll($record)).$this->newline),
+            Quoting::None => $this->document->fwrite(implode($this->delimiter, $record).$this->newline),
+            Quoting::NonNumeric => $this->document->fwrite(implode($this->delimiter, $this->quoteNonNumeric($record)).$this->newline),
+            Quoting::EscapeOnly => $this->document->fwrite(implode($this->delimiter, $this->escapeOnlyField($record)).$this->newline),
+        };
+    }
+
+    final protected function quoteAll(array $record): array
+    {
+        return array_map(
+            fn ($item): string =>
+                $this->enclosure
+                .str_replace($this->enclosure, $this->enclosure.$this->enclosure, (string) $item)
+                .$this->enclosure,
+            $record
+        );
+    }
+
+    final protected function quoteNonNumeric(array $record): array
+    {
+        return array_map(
+            fn ($item): string => is_numeric($item)
+                ? (string) $item
+                : $this->enclosure
+                .str_replace($this->enclosure, $this->enclosure.$this->enclosure, (string) $item)
+                .$this->enclosure,
+            $record
+        );
+    }
+
+    final protected function escapeOnlyField(array $record): array
+    {
+        return array_map(
+            fn ($item): string => str_replace(
+                [$this->delimiter, $this->escape, "\r", "\n"],
+                [$this->escape.$this->delimiter, $this->escape.$this->escape, $this->escape.'r', $this->escape.'n'],
+                (string) $item
+            ),
+            $record
+        );
     }
 
     /**
@@ -197,7 +207,9 @@ class Writer extends AbstractCsv implements TabularDataWriter
      */
     public function setEndOfLine(string $endOfLine): self
     {
-        $this->newline = $endOfLine;
+        if ($endOfLine !== $this->newline) {
+            $this->newline = $endOfLine;
+        }
 
         return $this;
     }
@@ -222,25 +234,18 @@ class Writer extends AbstractCsv implements TabularDataWriter
         return $this;
     }
 
-    public function necessaryEnclosure(): self
+    /**
+     * Controls quoting and escaping during record insertion.
+     *
+     * @throws InvalidArgument
+     */
+    public function setQuoting(Quoting $quoting): self
     {
-        $this->enclose_all = self::ENCLOSE_NECESSARY;
-        $this->resetProperties();
+        if ($quoting === $this->quoting) {
+            return $this;
+        }
 
-        return $this;
-    }
-
-    public function forceEnclosure(): self
-    {
-        $this->enclose_all = self::ENCLOSE_ALL;
-        $this->resetProperties();
-
-        return $this;
-    }
-
-    public function noEnclosure(): self
-    {
-        $this->enclose_all = self::ENCLOSE_NONE;
+        $this->quoting = $quoting;
         $this->resetProperties();
 
         return $this;
@@ -249,7 +254,97 @@ class Writer extends AbstractCsv implements TabularDataWriter
     /**
      * DEPRECATION WARNING! This method will be removed in the next major point release.
      *
-     * @deprecated since version 9.8.0
+     * @deprecated since version 9.8.0, no longer affecting the class behaviour
+     * @codeCoverageIgnore
+     *
+     * Validates a record.
+     *
+     * @throws CannotInsertRecord If the validation failed
+     */
+    #[Deprecated(message:'no longer affecting the class behaviour', since:'league/csv:9.30.0')]
+    protected function validateRecord(array $record): void
+    {
+        foreach ($this->validators as $name => $validator) {
+            true === $validator($record) || throw CannotInsertRecord::triggerOnValidation($name, $record);
+        }
+    }
+
+    /**
+     * DEPRECATION WARNING! This method will be removed in the next major point release.
+     *
+     * @deprecated since version 9.30.0, use setQuoting instead
+     * @codeCoverageIgnore
+     */
+    #[Deprecated(message:'use League\Csv\Writer::getQuoting()', since:'league/csv:9.30.0')]
+    public function encloseAll(): bool
+    {
+        return Quoting::All === $this->quoting;
+    }
+
+    /**
+     * DEPRECATION WARNING! This method will be removed in the next major point release.
+     *
+     * @deprecated since version 9.30.0, use setQuoting instead
+     * @codeCoverageIgnore
+     */
+    #[Deprecated(message:'use League\Csv\Writer::getQuoting()', since:'league/csv:9.30.0')]
+    public function encloseNecessary(): bool
+    {
+        return Quoting::Minimal === $this->quoting;
+    }
+
+    /**
+     * DEPRECATION WARNING! This method will be removed in the next major point release.
+     *
+     * @deprecated since version 9.30.0, use setQuoting instead
+     * @codeCoverageIgnore
+     */
+    #[Deprecated(message:'use League\Csv\Writer::getQuoting()', since:'league/csv:9.30.0')]
+    public function encloseNone(): bool
+    {
+        return Quoting::None === $this->quoting;
+    }
+
+    /**
+     * DEPRECATION WARNING! This method will be removed in the next major point release.
+     *
+     * @deprecated since version 9.30.0, use setQuoting instead
+     * @codeCoverageIgnore
+     */
+    #[Deprecated(message:'use League\Csv\Writer::setQuoting()', since:'league/csv:9.30.0')]
+    public function necessaryEnclosure(): self
+    {
+        return $this->setQuoting(Quoting::Minimal);
+    }
+
+    /**
+     * DEPRECATION WARNING! This method will be removed in the next major point release.
+     *
+     * @deprecated since version 9.30.0, use setQuoting instead
+     * @codeCoverageIgnore
+     */
+    #[Deprecated(message:'use League\Csv\Writer::setQuoting()', since:'league/csv:9.30.0')]
+    public function forceEnclosure(): self
+    {
+        return $this->setQuoting(Quoting::All);
+    }
+
+    /**
+     * DEPRECATION WARNING! This method will be removed in the next major point release.
+     *
+     * @deprecated since version 9.30.0, use setQuoting instead
+     * @codeCoverageIgnore
+     */
+    #[Deprecated(message:'use League\Csv\Writer::setQuoting()', since:'league/csv:9.30.0')]
+    public function noEnclosure(): self
+    {
+        return $this->setQuoting(Quoting::None);
+    }
+
+    /**
+     * DEPRECATION WARNING! This method will be removed in the next major point release.
+     *
+     * @deprecated since version 9.8.0, no longer affecting the class behaviour
      * @codeCoverageIgnore
      *
      * Format a record.
@@ -268,7 +363,7 @@ class Writer extends AbstractCsv implements TabularDataWriter
     /**
      * DEPRECATION WARNING! This method will be removed in the next major point release.
      *
-     * @deprecated Since version 9.9.0
+     * @deprecated Since version 9.9.0, no longer affecting the class behaviour
      * @codeCoverageIgnore
      *
      * Adds a single record to a CSV Document using PHP algorithm.
@@ -284,7 +379,7 @@ class Writer extends AbstractCsv implements TabularDataWriter
     /**
      * DEPRECATION WARNING! This method will be removed in the next major point release.
      *
-     * @deprecated Since version 9.9.0
+     * @deprecated Since version 9.9.0, no longer affecting the class behaviour
      * @codeCoverageIgnore
      *
      * Applies post insertion actions.
@@ -309,7 +404,7 @@ class Writer extends AbstractCsv implements TabularDataWriter
      * DEPRECATION WARNING! This method will be removed in the next major point release.
      *
      * @see Writer::getEndOfLine()
-     * @deprecated Since version 9.10.0
+     * @deprecated Since version 9.10.0, use League\Csv\Writer::getEndOfLine()
      * @codeCoverageIgnore
      *
      * Returns the current newline sequence characters.
@@ -324,7 +419,7 @@ class Writer extends AbstractCsv implements TabularDataWriter
      * DEPRECATION WARNING! This method will be removed in the next major point release.
      *
      * @see Writer::setEndOfLine()
-     * @deprecated Since version 9.10.0
+     * @deprecated Since version 9.10.0, use League\Csv\Writer::setEndOfLine()
      * @codeCoverageIgnore
      *
      * Sets the newline sequence.
@@ -339,7 +434,7 @@ class Writer extends AbstractCsv implements TabularDataWriter
      * DEPRECATION WARNING! This method will be removed in the next major point release.
      *
      * @see Writer::necessaryEnclosure()
-     * @deprecated Since version 9.22.0
+     * @deprecated Since version 9.22.0, use League\Csv\Writer::necessaryEnclosure()
      * @codeCoverageIgnore
      *
      * Sets the enclosure threshold to only enclose necessary fields.
