@@ -4,3 +4,8 @@ parameters:
 			checkDeprecatedHooksInApiFiles: false
 			checkCoreDeprecatedHooksInApiFiles: true
 			checkContribDeprecatedHooksInApiFiles: true
+		rules:
+			configGetUnknownKeyRule: true
+			formApiCallbackRule: true
+			lazyBuilderRule: true
+			phpDocSeeReferenceRule: true

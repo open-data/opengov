@@ -19,7 +19,8 @@ final class SpanBuilder implements API\SpanBuilderInterface
     private ContextInterface|false|null $parentContext = null;
 
     /**
-     * @psalm-var API\SpanKind::KIND_*
+     * @var int
+     * @phpstan-var API\SpanKind::KIND_*
      */
     private int $spanKind = API\SpanKind::KIND_INTERNAL;
 
@@ -98,7 +99,7 @@ final class SpanBuilder implements API\SpanBuilderInterface
     /**
      * @inheritDoc
      *
-     * @psalm-param API\SpanKind::KIND_* $spanKind
+     * @param API\SpanKind::KIND_* $spanKind
      */
     #[\Override]
     public function setSpanKind(int $spanKind): API\SpanBuilderInterface
@@ -134,12 +135,15 @@ final class SpanBuilder implements API\SpanBuilderInterface
             return Span::wrap($parentSpanContext);
         }
 
-        $spanId = $this->tracerSharedState->getIdGenerator()->generateSpanId();
+        $idGenerator = $this->tracerSharedState->getIdGenerator();
+        $spanId = $idGenerator->generateSpanId();
 
         if (!$parentSpanContext->isValid()) {
-            $traceId = $this->tracerSharedState->getIdGenerator()->generateTraceId();
+            $traceId = $idGenerator->generateTraceId();
+            $flags = $idGenerator instanceof RandomTraceIdGeneratorInterface ? API\TraceFlags::RANDOM : API\TraceFlags::DEFAULT;
         } else {
             $traceId = $parentSpanContext->getTraceId();
+            $flags = $parentSpanContext->getTraceFlags() & API\TraceFlags::RANDOM;
         }
 
         $samplingResult = $this
@@ -156,7 +160,6 @@ final class SpanBuilder implements API\SpanBuilderInterface
         $samplingDecision = $samplingResult->getDecision();
         $samplingResultTraceState = $samplingResult->getTraceState();
 
-        $flags = $parentSpanContext->getTraceFlags() & 0x2;
         if ($samplingDecision === SamplingResult::RECORD_AND_SAMPLE) {
             $flags |= API\TraceFlags::SAMPLED;
         }

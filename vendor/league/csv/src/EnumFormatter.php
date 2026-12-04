@@ -26,17 +26,17 @@ use UnitEnum;
  * - JSON (JsonSerializable)
  * - callback
  */
-final class EnumFormatter
+final readonly class EnumFormatter
 {
-    private const NAME_FORMAT = 'name';
-    private const VALUE_FORMAT = 'value';
-    private const JSON_FORMAT = 'json';
-    private const CALLBACK_FORMAT = 'callback';
+    private const string NAME_FORMAT = 'name';
+    private const string VALUE_FORMAT = 'value';
+    private const string JSON_FORMAT = 'json';
+    private const string CALLBACK_FORMAT = 'callback';
 
     private function __construct(
-        private readonly string $format,
-        private readonly ?Closure $callback
-    ){
+        private string $format,
+        private ?Closure $callback
+    ) {
     }
 
     public static function usingName(): self
@@ -56,7 +56,7 @@ final class EnumFormatter
 
     /**
      * Register a callback that will convert the UnitEnum in a representation suitable
-     * to be used by PHP's fputcsv and fwrite functions without emitting errors
+     * to be used by PHP's fputcsv and fwrite functions without emitting errors.
      *
      * @param callable(UnitEnum): mixed $callback
      */
@@ -72,23 +72,32 @@ final class EnumFormatter
      */
     public function __invoke(array $record): array
     {
-        return array_map(fn (mixed $value) => !$value instanceof UnitEnum ? $value : $this->encode($value), $record);
+        $formatted = [];
+        foreach ($record as $key => $value) {
+            $formatted[$key] = !$value instanceof UnitEnum ? $value : $this->encode($value, $key);
+        }
+
+        return $formatted;
     }
 
     /**
      * Encodes the UnitEnum in a representation suitable to be used
-     * by PHP's fputcsv and fwrite functions without emitting errors
+     * by PHP's fputcsv and fwrite functions without emitting errors.
      *
      * @throws TypeError If the encoding does not work
      */
-    public function encode(UnitEnum $value): mixed
+    public function encode(UnitEnum $value, string|int|null $name = null): mixed
     {
         return match (true) {
             self::NAME_FORMAT === $this->format => $value->name,
             self::VALUE_FORMAT === $this->format && $value instanceof BackedEnum => $value->value,
             self::JSON_FORMAT === $this->format && $value instanceof JsonSerializable => $value->jsonSerialize(),
             self::CALLBACK_FORMAT === $this->format && null !== $this->callback => ($this->callback)($value),
-            default => throw new TypeError('The Enum `'.$value::class.'` cannot be encoded using the "'.$this->format.'" strategy.'),
+            default => throw new TypeError(
+                null === $name
+                    ? 'The Enum `'.$value::class.'` cannot be encoded using the "'.$this->format.'" strategy.'
+                    : 'The Enum `'.$value::class.'` cannot be encoded using the "'.$this->format.'" strategy for the "'.$name.'" field.'
+            ),
         };
     }
 }

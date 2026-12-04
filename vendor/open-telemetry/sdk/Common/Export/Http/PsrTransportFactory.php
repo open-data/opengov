@@ -9,6 +9,7 @@ use function filter_var;
 use Http\Discovery\Psr17FactoryDiscovery;
 use Http\Discovery\Psr18ClientDiscovery;
 use InvalidArgumentException;
+use OpenTelemetry\API\Behavior\LogsMessagesTrait;
 use OpenTelemetry\SDK\Common\Export\TransportFactoryInterface;
 use OpenTelemetry\SDK\Common\Export\TransportInterface;
 use OpenTelemetry\SDK\Common\Http\Psr\Client\Discovery;
@@ -18,6 +19,8 @@ use Psr\Http\Message\StreamFactoryInterface;
 
 final class PsrTransportFactory implements TransportFactoryInterface
 {
+    use LogsMessagesTrait;
+
     public function __construct(
         private ?ClientInterface $client = null,
         private ?RequestFactoryInterface $requestFactory = null,
@@ -46,9 +49,7 @@ final class PsrTransportFactory implements TransportFactoryInterface
         }
         assert(!empty($endpoint));
 
-        $this->client ??= Discovery::find([
-            'timeout' => $timeout,
-        ]);
+        $this->client ??= self::findClient($timeout, $cacert, $cert, $key);
         $this->requestFactory ??= Psr17FactoryDiscovery::findRequestFactory();
         $this->streamFactory ??= Psr17FactoryDiscovery::findStreamFactory();
 
@@ -63,6 +64,40 @@ final class PsrTransportFactory implements TransportFactoryInterface
             $retryDelay,
             $maxRetries,
         );
+    }
+
+    private static function findClient(
+        float $timeout,
+        ?string $cacert,
+        ?string $cert,
+        ?string $key,
+    ): ClientInterface {
+        $options = [
+            'timeout' => $timeout,
+        ];
+
+        if ($cacert !== null) {
+            $options['verify'] = $cacert;
+            $options['cafile'] = $cacert;
+        }
+        if ($cert !== null) {
+            $options['cert'] = $cert;
+            $options['local_cert'] = $cert;
+        }
+        if ($key !== null) {
+            $options['ssl_key'] = $key;
+            $options['local_pk'] = $key;
+        }
+
+        try {
+            return Discovery::find($options);
+        } catch (InvalidArgumentException $e) {
+            self::logWarning('HTTP client rejected TLS options, they will be ignored: ' . $e->getMessage());
+        }
+
+        return Discovery::find([
+            'timeout' => $timeout,
+        ]);
     }
 
     /**

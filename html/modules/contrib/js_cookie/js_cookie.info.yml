@@ -3,7 +3,7 @@ type: module
 description: Provides the js-cookie library as a dependency.
 core_version_requirement: ^11.2
 
-# Information added by Drupal.org packaging script on 2025-12-15
-version: '2.0.1'
+# Information added by Drupal.org packaging script on 2026-11-19
+version: '2.0.2'
 project: 'js_cookie'
-datestamp: 1765792655
+datestamp: 1795112918

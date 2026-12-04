@@ -5,10 +5,13 @@ declare(strict_types=1);
 namespace OpenTelemetry\SDK\Metrics\MetricFactory;
 
 use function array_keys;
+use OpenTelemetry\API\Behavior\Internal\ConfiguredLogger;
 use OpenTelemetry\SDK\Common\Instrumentation\InstrumentationScopeInterface;
+use OpenTelemetry\SDK\Metrics\Aggregation\DropAggregation;
 use OpenTelemetry\SDK\Metrics\Aggregation\ExplicitBucketHistogramAggregation;
 use OpenTelemetry\SDK\Metrics\AggregationInterface;
 use OpenTelemetry\SDK\Metrics\AttributeProcessor\FilteredAttributeProcessor;
+use OpenTelemetry\SDK\Metrics\AttributeProcessor\IncludeExcludeAttributeProcessor;
 use OpenTelemetry\SDK\Metrics\AttributeProcessorInterface;
 use OpenTelemetry\SDK\Metrics\Exemplar\ExemplarFilterInterface;
 use OpenTelemetry\SDK\Metrics\Exemplar\ExemplarReservoirInterface;
@@ -27,6 +30,7 @@ use OpenTelemetry\SDK\Metrics\Stream\MetricStreamInterface;
 use OpenTelemetry\SDK\Metrics\Stream\SynchronousMetricStream;
 use OpenTelemetry\SDK\Metrics\ViewProjection;
 use OpenTelemetry\SDK\Resource\ResourceInfo;
+use Psr\Log\LoggerInterface;
 use function serialize;
 use function spl_object_id;
 use Throwable;
@@ -36,6 +40,11 @@ use Throwable;
  */
 final class StreamFactory implements MetricFactoryInterface
 {
+    public function __construct(
+        private readonly LoggerInterface $logger = new ConfiguredLogger(),
+    ) {
+    }
+
     #[\Override]
     public function createAsynchronousObserver(
         MetricRegistryInterface $registry,
@@ -48,15 +57,15 @@ final class StreamFactory implements MetricFactoryInterface
         $streams = [];
         $dedup = [];
         foreach ($views as [$view, $registration]) {
-            if ($view->aggregation === null) {
+            if ($view->aggregation === null || $view->aggregation instanceof DropAggregation) {
                 continue;
             }
 
-            $dedupId = $this->streamId($view->aggregation, $view->attributeKeys);
+            $dedupId = $this->streamId($view->aggregation, $view);
             if (($streamId = $dedup[$dedupId] ?? null) === null) {
                 $stream = new AsynchronousMetricStream($view->aggregation, $timestamp);
                 $streamId = $registry->registerAsynchronousStream($instrument, $stream, new MetricAggregatorFactory(
-                    $this->attributeProcessor($view->attributeKeys),
+                    $this->attributeProcessor($view),
                     $view->aggregation,
                 ));
 
@@ -92,15 +101,15 @@ final class StreamFactory implements MetricFactoryInterface
         $streams = [];
         $dedup = [];
         foreach ($views as [$view, $registration]) {
-            if ($view->aggregation === null) {
+            if ($view->aggregation === null || $view->aggregation instanceof DropAggregation) {
                 continue;
             }
 
-            $dedupId = $this->streamId($view->aggregation, $view->attributeKeys);
+            $dedupId = $this->streamId($view->aggregation, $view);
             if (($streamId = $dedup[$dedupId] ?? null) === null) {
-                $stream = new SynchronousMetricStream($view->aggregation, $timestamp);
+                $stream = new SynchronousMetricStream($view->aggregation, $timestamp, $this->logger);
                 $streamId = $registry->registerSynchronousStream($instrument, $stream, new MetricAggregator(
-                    $this->attributeProcessor($view->attributeKeys),
+                    $this->attributeProcessor($view),
                     $view->aggregation,
                     $this->createExemplarReservoir($view->aggregation, $exemplarFilter),
                 ));
@@ -124,12 +133,16 @@ final class StreamFactory implements MetricFactoryInterface
         return array_keys($streams);
     }
 
-    private function attributeProcessor(
-        ?array $attributeKeys,
-    ): ?AttributeProcessorInterface {
-        return $attributeKeys !== null
-            ? new FilteredAttributeProcessor($attributeKeys)
-            : null;
+    private function attributeProcessor(ViewProjection $view): ?AttributeProcessorInterface
+    {
+        if ($view->attributeKeys !== null) {
+            return new FilteredAttributeProcessor($view->attributeKeys);
+        }
+        if ($view->includedAttributeKeys !== null || $view->excludedAttributeKeys !== null) {
+            return new IncludeExcludeAttributeProcessor($view->includedAttributeKeys, $view->excludedAttributeKeys);
+        }
+
+        return null;
     }
 
     private function createExemplarReservoir(
@@ -172,9 +185,10 @@ final class StreamFactory implements MetricFactoryInterface
         $metricRegistration->register($provider, $provider);
     }
 
-    private function streamId(AggregationInterface $aggregation, ?array $attributeKeys): string
+    private function streamId(AggregationInterface $aggregation, ViewProjection $view): string
     {
-        return $this->trySerialize($aggregation) . serialize($attributeKeys);
+        return $this->trySerialize($aggregation)
+            . serialize([$view->attributeKeys, $view->includedAttributeKeys, $view->excludedAttributeKeys]);
     }
 
     private function trySerialize(object $object)
