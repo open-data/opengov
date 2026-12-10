@@ -10,12 +10,17 @@ on:
     - cron: '0 6 * * *'
   workflow_dispatch:
 
+permissions:
+    contents: read
+
 jobs:
   security-audit:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
+        with:
+          submodules: false
 
       - name: Set up PHP
         uses: shivammathur/setup-php@v2
@@ -42,8 +47,8 @@ jobs:
             if (fs.existsSync("composer-audit_report.txt")) {
               logs = fs.readFileSync("composer-audit_report.txt", "utf8");
             }
-            if (logs.length > 3500) {
-              logs = logs.slice(0, 3500) + "\n... [output truncated — view full logs in GitHub Actions]";
+            if (logs.length > 35000) {
+              logs = logs.slice(0, 35000) + "\n... [output truncated — view full logs in GitHub Actions]";
             }              
             const payload = {
               text: `:rotating_light: Vulnerabilities detected in repo: *${repo}*\n\n\`\`\`\n${logs}\`\`\`\n<${runUrl}|View Workflow Run>`
@@ -53,8 +58,12 @@ jobs:
 
       - name: Send Slack Notification
         if: hashFiles('slack_payload.json') != ''
-        uses: slackapi/slack-github-action@v2.0.0
+        uses: slackapi/slack-github-action@v4
         with:
           webhook: ${{ secrets.SLACK_WEBHOOK_URL }}
           webhook-type: incoming-webhook
           payload-file-path: ./slack_payload.json
+
+      - name: Fail workflow if vulnerabilities were found
+        if: steps.audit.outcome == 'failure'
+        run: exit 1
