@@ -22,3 +22,7 @@
 
 # Content files
 /content/*
+
+# Nested composer.lock files
+html/core/**/composer.lock
+vendor/**/composer.lock
