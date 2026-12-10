@@ -120,10 +120,12 @@
     },
     "scripts": {
         "post-install-cmd": [
-            "find html/core vendor -name 'composer.lock' -delete || true"
+            "find html/core vendor -name 'composer.lock' -delete || true",
+            "find html/core -path '*/tests/fixtures/*' -name 'installed.json' -delete || true"
         ],
         "post-update-cmd": [
-            "find html/core vendor -name 'composer.lock' -delete || true"
+            "find html/core vendor -name 'composer.lock' -delete || true",
+            "find html/core -path '*/tests/fixtures/*' -name 'installed.json' -delete || true"
         ]
     }
 }
