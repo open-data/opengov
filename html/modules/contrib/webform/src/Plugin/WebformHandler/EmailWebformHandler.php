@@ -1126,7 +1126,11 @@ class EmailWebformHandler extends WebformHandlerBase implements WebformHandlerMe
       if ($this->moduleHandler->moduleExists('webform_group')) {
         $token_data['webform_group'] = $webform_submission;
       }
-      $emails = $this->replaceTokens($emails, $webform_submission, $token_data);
+      // Resolve configured recipients even when the submitter cannot view
+      // the referenced entity. The resolved value is used for delivery only.
+      $emails = $this->replaceTokens($emails, $webform_submission, $token_data, [
+        'webform_entity_reference_view' => TRUE,
+      ]);
     }
 
     // Resplit emails to make sure that emails are unique.

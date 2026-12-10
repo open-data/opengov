@@ -2,6 +2,11 @@
 
 namespace Drupal\Tests\webform\Functional\Element;
 
+use Behat\Mink\Driver\BrowserKitDriver;
+use Drupal\Component\Serialization\Yaml;
+use Drupal\Core\Form\FormBase;
+use Drupal\Core\Form\FormState;
+use Drupal\Core\Form\FormStateInterface;
 use Drupal\webform\Entity\Webform;
 
 /**
@@ -61,6 +66,10 @@ webform_multiple_custom_label:
   - Two
   - Three
 webform_multiple_required:
+  - One
+  - Two
+  - Three
+webform_multiple_required_parent:
   - One
   - Two
   - Three
@@ -172,6 +181,159 @@ webform_multiple_custom_attributes: {  }");
     $assert_session->responseContains('<label class="custom-label visually-hidden"');
     $assert_session->responseContains('<div class="custom-wrapper js-webform-type-textfield webform-type-textfield js-form-item form-item form-type-textfield js-form-type-textfield form-item-webform-multiple-custom-attributes-items-0-textfield js-form-item-webform-multiple-custom-attributes-items-0-textfield form-no-label">');
     $assert_session->responseContains('<input class="custom-element form-text"');
+
+    /* ********************************************************************** */
+    // Parent required values.
+    /* ********************************************************************** */
+
+    $required_key = 'webform_multiple_required_parent';
+    $this->drupalGet($webform->toUrl());
+    $this->submitForm([$required_key . '[items][0][_item_]' => 'One edited'], 'Submit');
+    $data = Yaml::decode(html_entity_decode($this->getSession()->getPage()->find('css', 'pre')->getHtml()));
+
+    // Check that a required widget accepts edited input with optional children.
+    $this->assertSame(['One edited', 'Two', 'Three'], $data[$required_key]);
+    $this->drupalGet($webform->toUrl());
+    $edit = [];
+    foreach (range(0, 2) as $index) {
+      $edit[$required_key . '[items][' . $index . '][_item_]'] = '';
+    }
+    $this->submitForm($edit, 'Submit');
+
+    // Check that clearing every row still fails the parent's required check.
+    $assert_session->pageTextContains($required_key . ' field is required.');
+
+    // Exercise Form API directly so Webform plugins cannot mask validation order.
+    $required_form = new class extends FormBase {
+
+      /**
+       * {@inheritdoc}
+       */
+      public function getFormId(): string {
+        return 'webform_multiple_required_parent_test';
+      }
+
+      /**
+       * {@inheritdoc}
+       */
+      public function buildForm(array $form, FormStateInterface $form_state): array {
+        $form['rows'] = [
+          '#type' => 'webform_multiple',
+          '#title' => 'Required rows',
+          '#required' => TRUE,
+          '#empty_items' => 0,
+          '#element' => ['#type' => 'textfield'],
+        ];
+        return $form;
+      }
+
+      /**
+       * {@inheritdoc}
+       */
+      public function submitForm(array &$form, FormStateInterface $form_state): void {
+        $form_state->set('processed_submission', TRUE);
+      }
+
+    };
+    foreach (['Populated', '0', ''] as $value) {
+      $form_state = (new FormState())->setValues(['rows' => ['items' => [['_item_' => $value]]]]);
+      $this->container->get('form_builder')->submitForm($required_form, $form_state);
+      if ($value === '') {
+
+        // Check that direct Form API submission rejects empty required rows.
+        $this->assertArrayHasKey('rows', $form_state->getErrors());
+        $this->assertNull($form_state->get('processed_submission'));
+      }
+      else {
+
+        // Check that populated values, including string zero, reach submission.
+        $this->assertFalse($form_state->hasAnyErrors());
+        $this->assertTrue($form_state->get('processed_submission'));
+        $this->assertSame([$value], $form_state->getValue('rows'));
+      }
+    }
+
+    /* ********************************************************************** */
+    // Keyed row defaults.
+    /* ********************************************************************** */
+
+    $keyed_key = 'webform_multiple_key';
+    $this->drupalGet($webform->toUrl());
+
+    // Check that original associative defaults still populate their key fields.
+    $assert_session->fieldValueEquals($keyed_key . '[items][0][value]', 'one');
+    $assert_session->fieldValueEquals($keyed_key . '[items][1][value]', 'two');
+    $this->submitForm([], $keyed_key . '_table_add');
+
+    // Check that an appended row does not use its numeric index as its key.
+    $assert_session->fieldValueEquals($keyed_key . '[items][3][value]', '');
+    $this->submitForm([], $keyed_key . '_table_add_0');
+
+    // Check that insertion leaves its key blank and preserves the original keys.
+    $assert_session->fieldValueEquals($keyed_key . '[items][1][value]', '');
+    $assert_session->fieldValueEquals($keyed_key . '[items][2][value]', 'two');
+    $this->submitForm([], 'Submit');
+    $data = Yaml::decode(html_entity_decode($this->getSession()->getPage()->find('css', 'pre')->getHtml()));
+
+    // Check that untouched blank rows do not create submitted keyed entries.
+    $this->assertSame([
+      'one' => ['text' => 'One', 'score' => '1'],
+      'two' => ['text' => 'Two', 'score' => '2'],
+    ], $data[$keyed_key]);
+
+    /* ********************************************************************** */
+    // Access.
+    /* ********************************************************************** */
+
+    $key = 'webform_multiple_elements_hidden_table';
+    $this->drupalGet($webform->toUrl());
+    foreach (['id', 'last_name'] as $name) {
+      $this->assertSession()->elementNotExists('css', '#' . $key . '_table input[name$="[' . $name . ']"]');
+    }
+    $this->submitForm([
+      $key . '[items][0][first_name]' => 'John edited',
+      $key . '[items][0][weight]' => '1',
+      $key . '[items][1][weight]' => '0',
+    ], 'Submit');
+    $data = Yaml::decode(html_entity_decode($this->getSession()->getPage()->find('css', 'pre')->getHtml()));
+    $this->assertSame([
+      ['first_name' => 'Jane', 'id' => 'jane', 'last_name' => 'Doe'],
+      ['first_name' => 'John edited', 'id' => 'john', 'last_name' => 'Smith'],
+    ], $data[$key]);
+
+    // Supplied input cannot override inaccessible or server-only values.
+    $this->drupalGet($webform->toUrl());
+    $driver = $this->getSession()->getDriver();
+    $this->assertInstanceOf(BrowserKitDriver::class, $driver);
+    $input = $driver->getClient()->getCrawler()->filter('form.webform-submission-form')->form()->getPhpValues();
+    $input['op'] = 'Submit';
+    $input[$key]['items'][0]['first_name'] = 'Edited visible value';
+    $input[$key]['items'][0]['_hidden_'] = ['id' => 'changed-id', 'last_name' => 'Changed surname'];
+    // Direct column aliases and unknown rows must not bypass child processing.
+    $input[$key]['items'][0]['id'] = 'changed-id';
+    $input[$key]['items'][0]['last_name'] = 'Changed surname';
+    $input[$key]['items'][99] = ['first_name' => 'Unexpected row', 'id' => 'unknown'];
+    $driver->getClient()->request('POST', $this->getSession()->getCurrentUrl(), $input);
+    $data = Yaml::decode(html_entity_decode($this->getSession()->getPage()->find('css', 'pre')->getHtml()));
+    $this->assertSame([
+      ['first_name' => 'Edited visible value', 'id' => 'john', 'last_name' => 'Smith'],
+      ['first_name' => 'Jane', 'id' => 'jane', 'last_name' => 'Doe'],
+    ], $data[$key]);
+
+    // Granting access makes the same textfield editable and its input effective.
+    $element = $webform->getElementDecoded($key);
+    $element['#element']['last_name']['#access'] = TRUE;
+    $webform->setElementProperties($key, $element)->save();
+    $this->drupalGet($webform->toUrl());
+    $this->assertSession()->fieldValueEquals($key . '[items][0][last_name]', 'Smith');
+    $this->submitForm([$key . '[items][0][last_name]' => 'Updated surname'], 'Submit');
+    $data = Yaml::decode(html_entity_decode($this->getSession()->getPage()->find('css', 'pre')->getHtml()));
+    $this->assertSame('Updated surname', $data[$key][0]['last_name']);
+    $this->assertSame('john', $data[$key][0]['id']);
+
+    // Restore the fixture's access setting for the remaining checks.
+    $element['#element']['last_name']['#access'] = FALSE;
+    $webform->setElementProperties($key, $element)->save();
 
     /* ********************************************************************** */
     // Validation.

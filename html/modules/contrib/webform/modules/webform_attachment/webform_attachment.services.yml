@@ -1,0 +1,4 @@
+services:
+  Drupal\webform_attachment\Hook\WebformAttachmentRequirementsHooks:
+    class: Drupal\webform_attachment\Hook\WebformAttachmentRequirementsHooks
+    autowire: true

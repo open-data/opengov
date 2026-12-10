@@ -2,6 +2,7 @@
 
 namespace Drupal\webform\Plugin\WebformExporter;
 
+use Drupal\Component\Utility\Html;
 use Drupal\Core\Form\FormStateInterface;
 use Drupal\webform\WebformSubmissionInterface;
 
@@ -89,7 +90,7 @@ class TableWebformExporter extends TabularBaseWebformExporter {
     fwrite($file_handle, '<style>p, br {mso-data-placement:same-cell;}</style>');
     fwrite($file_handle, '<meta charset="utf-8">');
     if ($title) {
-      fwrite($file_handle, '<title>' . $title . '</title>');
+      fwrite($file_handle, '<title>' . Html::escape($title) . '</title>');
     }
     fwrite($file_handle, '</head>');
     fwrite($file_handle, '<body>');

@@ -2,6 +2,7 @@
 
 namespace Drupal\Tests\webform\Functional\Element;
 
+use Behat\Mink\Driver\BrowserKitDriver;
 use Drupal\webform\Entity\Webform;
 
 /**
@@ -25,6 +26,50 @@ class WebformElementTableTest extends WebformElementBrowserTestBase {
    * @var array
    */
   protected static $testWebforms = ['test_element_table'];
+
+  /**
+   * Tests that only source editors can change plain table headers.
+   */
+  public function testPlainTableHeaderAccess(): void {
+    $builder = $this->drupalCreateUser(['create webform', 'edit own webform']);
+    $source_editor = $this->drupalCreateUser(['administer webform', 'edit webform source']);
+    $webform = Webform::create([
+      'id' => 'test_plain_table_header_access',
+      'title' => 'Plain table header access',
+      'uid' => $builder->id(),
+      'elements' => "table:\n  '#type': table\n  '#title': Table\n  '#header':\n    - Stored header\n",
+    ]);
+    $webform->save();
+    $edit_url = '/admin/structure/webform/manage/test_plain_table_header_access/element/table/edit';
+
+    $this->drupalLogin($builder);
+    $this->drupalGet($edit_url);
+    $this->assertSession()->statusCodeEquals(200);
+    $this->assertSession()->fieldNotExists('properties[header]');
+
+    // A normal edit keeps the stored header.
+    $this->submitForm(['properties[empty]' => 'No rows'], 'Save');
+    $webform = Webform::load('test_plain_table_header_access');
+    $this->assertSame(['Stored header'], $webform->getElementsDecoded()['table']['#header']);
+
+    // Forging a value for the inaccessible field cannot replace the header.
+    $this->drupalGet($edit_url);
+    $driver = $this->getSession()->getDriver();
+    $this->assertInstanceOf(BrowserKitDriver::class, $driver);
+    $input = $driver->getClient()->getCrawler()->filter('form')->form()->getPhpValues();
+    $input['op'] = 'Save';
+    $input['properties']['header'] = "- Forged header\n";
+    $driver->getClient()->request('POST', $this->getSession()->getCurrentUrl(), $input);
+    $webform = Webform::load('test_plain_table_header_access');
+    $this->assertSame(['Stored header'], $webform->getElementsDecoded()['table']['#header']);
+
+    $this->drupalLogin($source_editor);
+    $this->drupalGet($edit_url);
+    $this->assertSession()->fieldExists('properties[header]');
+    $this->submitForm(['properties[header]' => "- Updated header\n"], 'Save');
+    $webform = Webform::load('test_plain_table_header_access');
+    $this->assertSame(['Updated header'], $webform->getElementsDecoded()['table']['#header']);
+  }
 
   /**
    * Tests table elements.
@@ -192,6 +237,100 @@ table_advanced_04_textfield: ''");
     $this->drupalGet('/admin/structure/webform/manage/test_element_table/element/add/textfield', ['query' => ['parent' => 'table_prefix_children_false_01']]);
     $assert_session->responseNotContains("Element keys are automatically prefixed with parent row's key.");
     $assert_session->responseNotContains('<span class="field-prefix">table_basic_01_</span>');
+
+    /* ********************************************************************** */
+    // Header attribute access.
+    /* ********************************************************************** */
+
+    $builder = $this->drupalCreateUser(['create webform', 'edit own webform']);
+    $source_editor = $this->drupalCreateUser(['administer webform', 'edit webform source']);
+    $webform = Webform::create([
+      'id' => 'test_table_header_access',
+      'title' => 'Table header access',
+      'uid' => $builder->id(),
+      'elements' => "table:\n  '#type': webform_table\n  '#title': Table\n  '#header':\n    - title: Alpha\n      attributes:\n        data-preserved: alpha\n    - title: Beta\n      attributes:\n        data-preserved: beta\n",
+    ]);
+    $webform->save();
+    $edit_url = '/admin/structure/webform/manage/test_table_header_access/element/table/edit';
+    $attribute_field = 'properties[header][items][0][attributes]';
+
+    $this->drupalLogin($builder);
+    $this->drupalGet($edit_url);
+    $this->assertSession()->statusCodeEquals(200);
+    $this->assertSession()->fieldNotExists($attribute_field);
+    $this->assertSession()->fieldExists('properties[header][items][0][title]');
+
+    // A crafted request must not replace or add attributes to protected rows.
+    $driver = $this->getSession()->getDriver();
+    $this->assertInstanceOf(BrowserKitDriver::class, $driver);
+    $input = $driver->getClient()->getCrawler()->filter('form')->form()->getPhpValues();
+    $input['op'] = 'Save';
+    $input['properties']['header']['items'][0]['title'] = 'Alpha edited';
+    $input['properties']['header']['items'][0]['attributes'] = "data-forged: client\n";
+    $input['properties']['header']['items'][1]['attributes'] = "data-forged: client\n";
+    $driver->getClient()->request('POST', $this->getSession()->getCurrentUrl(), $input);
+
+    $webform = Webform::load('test_table_header_access');
+    $headers = $webform->getElementsDecoded()['table']['#header'];
+    $this->assertSame('Alpha edited', $headers[0]['title']);
+    $this->assertSame(['data-preserved' => 'alpha'], $headers[0]['attributes']);
+    $this->assertSame(['data-preserved' => 'beta'], $headers[1]['attributes']);
+
+    // Existing server-owned attributes remain on an ordinary restricted save.
+    $this->drupalGet($edit_url);
+    $this->submitForm(['properties[header][items][1][title]' => 'Beta edited'], 'Save');
+    $webform = Webform::load('test_table_header_access');
+    $headers = $webform->getElementsDecoded()['table']['#header'];
+    $this->assertSame('Beta edited', $headers[1]['title']);
+    $this->assertSame(['data-preserved' => 'alpha'], $headers[0]['attributes']);
+    $this->assertSame(['data-preserved' => 'beta'], $headers[1]['attributes']);
+
+    // Inserting and sorting rows must keep protected attributes with their
+    // original titles, while a new row must not inherit either attribute.
+    $this->drupalGet($edit_url);
+    $this->submitForm([], 'properties_header_table_add_0');
+    $this->assertSession()->fieldValueEquals('properties[header][items][1][title]', '');
+    $this->assertSession()->fieldValueEquals('properties[header][items][2][title]', 'Beta edited');
+    $this->submitForm([
+      'properties[header][items][1][title]' => 'Gamma',
+      'properties[header][items][0][weight]' => '1',
+      'properties[header][items][1][weight]' => '2',
+      'properties[header][items][2][weight]' => '0',
+    ], 'Save');
+    $webform = Webform::load('test_table_header_access');
+    $headers = $webform->getElementsDecoded()['table']['#header'];
+    $this->assertSame('Beta edited', $headers[0]['title']);
+    $this->assertSame(['data-preserved' => 'beta'], $headers[0]['attributes']);
+    $this->assertSame('Alpha edited', $headers[1]['title']);
+    $this->assertSame(['data-preserved' => 'alpha'], $headers[1]['attributes']);
+    $this->assertSame('Gamma', $headers[2]['title']);
+    $this->assertEmpty($headers[2]['attributes'] ?? []);
+
+    $this->drupalGet($edit_url);
+    $this->submitForm([], 'properties_header_table_remove_2');
+    // The editor may retain an empty insertion row after removal.
+    $this->assertSession()->fieldValueEquals('properties[header][items][2][title]', '');
+    $this->submitForm([], 'Save');
+    $webform = Webform::load('test_table_header_access');
+    $headers = $webform->getElementsDecoded()['table']['#header'];
+    $this->assertCount(2, $headers);
+    $this->assertSame(['data-preserved' => 'beta'], $headers[0]['attributes']);
+    $this->assertSame(['data-preserved' => 'alpha'], $headers[1]['attributes']);
+
+    $this->drupalLogout();
+    $this->drupalGet('/webform/test_table_header_access');
+    $this->assertSession()->responseContains('data-preserved="alpha"');
+    $this->assertSession()->responseContains('data-preserved="beta"');
+    $this->assertSession()->responseNotContains('data-forged=');
+
+    // Builders with source permission can still edit the same attribute field.
+    $this->drupalLogin($source_editor);
+    $this->drupalGet($edit_url);
+    $this->assertSession()->fieldExists($attribute_field);
+    $this->submitForm([$attribute_field => "data-preserved: beta-authorized\n"], 'Save');
+    $webform = Webform::load('test_table_header_access');
+    $headers = $webform->getElementsDecoded()['table']['#header'];
+    $this->assertSame('beta-authorized', $headers[0]['attributes']['data-preserved']);
   }
 
 }

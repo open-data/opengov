@@ -140,6 +140,22 @@ class WebformOptionsLimitTest extends WebformBrowserTestBase {
     $this->drupalGet('/admin/structure/webform/manage/test_handler_options_limit/results/options-limit');
     $assert_session->statusCodeEquals(200);
 
+    // Check that configured messages retain safe markup without active scripts.
+    $handler = $webform->getHandler('options_limit_messages');
+    $settings = $handler->getSettings();
+    $settings['limits'] = ['none' => 0, 'D' => 0, 'E' => 0, 'F' => 0];
+    $settings['limit_reached_message'] = '<em>Seats are full.</em><script>window.webformXssExecuted = true</script>';
+    $settings['option_none_message'] = '@name full <script>window.webformOptionXssExecuted = true</script>';
+    $handler->setSettings($settings);
+    $webform->save();
+    $this->drupalLogout();
+    $this->drupalGet('/webform/test_handler_options_limit');
+    $assert_session->responseContains('<em>Seats are full.</em>');
+    $assert_session->responseNotContains('<script>window.webformXssExecuted = true</script>');
+    $assert_session->responseContains('options_limit_messages full');
+    $assert_session->responseNotContains('<script>window.webformOptionXssExecuted = true</script>');
+    $this->drupalLogin($this->rootUser);
+
     // Check handler element error messages.
     $webform->deleteElement('options_limit_default');
     $webform->save();

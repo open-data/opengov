@@ -1,0 +1,26 @@
+<?php
+
+/**
+ * @file
+ * Install, update, and uninstall functions for the Webform Attachment module.
+ */
+
+use Drupal\Core\Hook\Attribute\LegacyRequirementsHook;
+use Drupal\webform_attachment\Hook\WebformAttachmentRequirementsHooks;
+
+/**
+ * Implements hook_requirements().
+ */
+#[LegacyRequirementsHook]
+function webform_attachment_requirements(string $phase): array {
+  if ($phase === 'install') {
+    return [];
+  }
+
+  $hooks = \Drupal::getContainer()->get(WebformAttachmentRequirementsHooks::class);
+  return match ($phase) {
+    'runtime' => $hooks->runtimeRequirements(),
+    'update' => $hooks->updateRequirements(),
+    default => [],
+  };
+}

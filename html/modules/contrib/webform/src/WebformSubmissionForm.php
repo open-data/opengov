@@ -24,7 +24,9 @@ use Drupal\webform\Entity\WebformSubmission;
 use Drupal\webform\Form\WebformDialogFormTrait;
 use Drupal\webform\Plugin\WebformElement\Hidden;
 use Drupal\webform\Plugin\WebformElement\OptionsBase;
+use Drupal\webform\Plugin\WebformElement\TextFormat;
 use Drupal\webform\Plugin\WebformElement\WebformCompositeBase;
+use Drupal\webform\Plugin\WebformElement\WebformManagedFileBase;
 use Drupal\webform\Plugin\WebformElementEntityReferenceInterface;
 use Drupal\webform\Plugin\WebformElementOtherInterface;
 use Drupal\webform\Plugin\WebformElementWizardPageInterface;
@@ -2713,6 +2715,25 @@ class WebformSubmissionForm extends ContentEntityForm {
     foreach ($prepopulate_data as $element_key => &$value) {
       if ($this->checkPrepopulateDataValid($element_key, $value) === FALSE) {
         unset($prepopulate_data[$element_key]);
+        continue;
+      }
+
+      // Remove a text format that the current user cannot use on this element.
+      $element = $this->getWebform()->getElement($element_key);
+      $element_plugin = $this->elementManager->getElementInstance($element);
+      if ($element_plugin instanceof TextFormat
+        && is_array($value)
+        && array_key_exists('format', $value)) {
+        $format = $value['format'];
+        $filter_format = is_string($format)
+          ? $this->entityTypeManager->getStorage('filter_format')->load($format)
+          : NULL;
+        if (!$filter_format
+          || !$filter_format->access('use', $this->currentUser())
+          || (isset($element['#allowed_formats'])
+            && !in_array($format, $element['#allowed_formats'], TRUE))) {
+          unset($value['format']);
+        }
       }
     }
 
@@ -2742,6 +2763,34 @@ class WebformSubmissionForm extends ContentEntityForm {
     $element_plugin = $this->elementManager->getElementInstance($element);
     if (!$element_plugin->isInput($element)) {
       return FALSE;
+    }
+
+    // Managed files may only come from an upload or an existing submission.
+    // Never let query parameters add file IDs to the submission's trusted data.
+    if ($element_plugin instanceof WebformManagedFileBase) {
+      return FALSE;
+    }
+
+    // Remove file IDs from composite query values while preserving other
+    // queried fields.
+    if ($element_plugin instanceof WebformCompositeBase) {
+      if (!is_array($value)) {
+        return FALSE;
+      }
+      // Remove managed file values from composite prepopulate data.
+      $composite_elements = $element['#webform_composite_elements'] ?? [];
+      foreach ($composite_elements as $key => $composite_element) {
+        $plugin = $this->elementManager->getElementInstance($composite_element);
+        if ($plugin instanceof WebformManagedFileBase) {
+          unset($value[$key]);
+          foreach ($value as &$row) {
+            if (is_array($row)) {
+              unset($row[$key]);
+            }
+          }
+          unset($row);
+        }
+      }
     }
 
     // Validate entity references.
@@ -2826,7 +2875,9 @@ class WebformSubmissionForm extends ContentEntityForm {
       }
 
       // If input does not support prepopulate, populate sub-elements and continue.
-      if ($this->getRequest()->query->has($key) && !$element_plugin->hasProperty('prepopulate')) {
+      if ($this->getRequest()->query->has($key)
+        && !$element_plugin->hasProperty('prepopulate')
+        && !($element_plugin instanceof WebformManagedFileBase)) {
         $this->populateElements($element, $values);
         continue;
       }
@@ -2836,12 +2887,24 @@ class WebformSubmissionForm extends ContentEntityForm {
       // be populated.
       $is_hidden = ($element_plugin instanceof Hidden);
 
+      // Existing and prepopulated submission values are data, not templates.
+      $is_submitted_data = !$this->getEntity()->isNew()
+        || $this->getRequest()->query->has($key)
+        || $this->getWebformSetting('autofill')
+        || $this->operation === 'api';
+
       // Populate default value or value.
       if ($element_plugin->hasProperty('default_value') || $is_hidden) {
         $element['#default_value'] = $values[$key];
+        if ($is_submitted_data) {
+          $element['#webform_populated'] = TRUE;
+        }
       }
       elseif ($element_plugin->hasProperty('value')) {
         $element['#value'] = $values[$key];
+        if ($is_submitted_data) {
+          $element['#webform_populated'] = TRUE;
+        }
       }
 
       // API values need to trigger validation.

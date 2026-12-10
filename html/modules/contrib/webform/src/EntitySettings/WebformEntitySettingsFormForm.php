@@ -170,6 +170,17 @@ class WebformEntitySettingsFormForm extends WebformEntitySettingsBaseForm {
     ];
     $form_behaviors = $this->getFormBehaviors();
     $this->appendBehaviors($form['form_behaviors'], $form_behaviors, $settings, $default_settings);
+    $form['form_behaviors']['form_prepopulate_message'] = [
+      '#type' => 'webform_message',
+      '#message_type' => 'warning',
+      '#message_message' => $this->t('URL parameters can prepopulate elements that are hidden from or inaccessible to the submitter. Element access rules do not protect these values when prepopulation is enabled. Please note that individual elements, including admin-only elements, can also have prepopulation enabled.'),
+      '#weight' => $form['form_behaviors']['form_prepopulate']['#weight'] - 1,
+      '#states' => [
+        'visible' => [
+          ':input[name="form_prepopulate"]' => ['checked' => TRUE],
+        ],
+      ],
+    ];
     $form['form_behaviors']['form_prepopulate_source_entity_required']['#states'] = [
       'visible' => [':input[name="form_prepopulate_source_entity"]' => ['checked' => TRUE]],
     ];

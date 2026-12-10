@@ -11,6 +11,7 @@ use Drupal\Core\Url;
 use Drupal\webform\Plugin\WebformHandlerInterface;
 use Drupal\webform\Utility\WebformElementHelper;
 use Drupal\webform\WebformMessageManagerInterface;
+use Drupal\webform\WebformPathAliasManagerInterface;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 
 /**
@@ -40,6 +41,11 @@ class WebformEntitySettingsGeneralForm extends WebformEntitySettingsBaseForm {
   protected $themeManager;
 
   /**
+   * The Webform path alias service.
+   */
+  protected WebformPathAliasManagerInterface $pathAliasManager;
+
+  /**
    * {@inheritdoc}
    */
   public static function create(ContainerInterface $container) {
@@ -47,7 +53,26 @@ class WebformEntitySettingsGeneralForm extends WebformEntitySettingsBaseForm {
     $instance->messageManager = $container->get('webform.message_manager');
     $instance->thirdPartySettingsManager = $container->get('webform.third_party_settings_manager');
     $instance->themeManager = $container->get('webform.theme_manager');
+    $instance->pathAliasManager = $container->get('webform.path_alias_manager');
     return $instance;
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  public function validateForm(array &$form, FormStateInterface $form_state): void {
+    parent::validateForm($form, $form_state);
+
+    if (!$this->moduleHandler->moduleExists('path') ||
+      $this->config('webform.settings')->get('settings.default_page') === FALSE ||
+      !$form_state->getValue('page')) {
+      return;
+    }
+
+    $conflict = $this->pathAliasManager->findConflictForSettings($this->entity->id(), $form_state->getValue('page_submit_path') ?: '', $form_state->getValue('page_confirm_path') ?: '');
+    if ($conflict) {
+      $form_state->setError($form['page_settings'][$conflict['setting']], $this->t('The URL alias %alias is already in use by another page.', ['%alias' => $conflict['alias']]));
+    }
   }
 
   /**
@@ -597,7 +622,7 @@ class WebformEntitySettingsGeneralForm extends WebformEntitySettingsBaseForm {
    * @return array
    *   A renderable array containing dialog source
    */
-  protected function buildDialogSource(array $link) {
+  protected function buildDialogSource(array $link): array {
     $source_entity_link = $link;
     $source_entity_link['#url'] = clone $source_entity_link['#url'];
     $source_entity_link['#url']->setOption('query', ['source_entity_type' => 'ENTITY_TYPE', 'source_entity_id' => 'ENTITY_ID']);

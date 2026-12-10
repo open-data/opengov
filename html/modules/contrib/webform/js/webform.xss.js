@@ -67,21 +67,31 @@
   }
 
   /**
-   * Checks if a URL attribute value is allowed.
+   * Checks if a URL uses an allowed protocol and origin.
    *
    * @param {string} value
-   *   The attribute value.
+   *   The URL to check.
+   * @param {string[]} [protocols]
+   *   Allowed protocols. Defaults to relative and HTTP(S) URLs.
+   * @param {boolean} [origin]
+   *   TRUE to require the current origin. Defaults to TRUE.
    *
    * @return {boolean}
-   *   TRUE if the attribute value is allowed.
+   *   TRUE if the URL is allowed.
    */
-  function isAllowedUrl(value) {
-    const parser = document.createElement('a');
-    parser.href = value;
-    return (
-      ['http:', 'https:', 'mailto:', 'tel:', ''].includes(parser.protocol)
-    );
-  }
+  Drupal.webform.xss.isAllowedUrl = function (value, protocols = ['', 'http:', 'https:'], origin = true) {
+    if (typeof value !== 'string') {
+      return false;
+    }
+    try {
+      const url = new URL(value, window.location.href);
+      return protocols.includes(url.protocol) &&
+        (!origin || url.origin === window.location.origin);
+    }
+    catch (error) {
+      return false;
+    }
+  };
 
   /**
    * Filters HTML to the tags supported by Webform's editor and filter.
@@ -122,7 +132,9 @@
               return;
             }
 
-            if (attributeName === 'href' && !isAllowedUrl(attribute.value)) {
+            if (attributeName === 'href' && !Drupal.webform.xss.isAllowedUrl(
+              attribute.value, ['', 'http:', 'https:', 'mailto:', 'tel:'], false
+            )) {
               element.removeAttribute(attribute.name);
             }
           });

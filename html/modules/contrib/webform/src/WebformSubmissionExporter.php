@@ -321,6 +321,10 @@ class WebformSubmissionExporter implements WebformSubmissionExporterInterface {
    */
   public function buildExportOptionsForm(array &$form, FormStateInterface $form_state, array $export_options = []) {
     $export_options += $this->getDefaultExportOptions();
+    // A saved exporter may no longer be available to the current user.
+    if (!isset($this->exporterManager->getOptions()[$export_options['exporter']])) {
+      $export_options['exporter'] = 'delimited';
+    }
     $this->setExporter($export_options);
     $webform = $this->getWebform();
 
@@ -890,7 +894,7 @@ class WebformSubmissionExporter implements WebformSubmissionExporterInterface {
               $this->getExporter()->addToArchive(
                 $submission_directory,
                 $submission_base_name,
-                ['remove_path' => $submission_directory]
+                ['remove_path' => $submission_directory, 'is_file' => TRUE]
               );
             }
           }
@@ -936,7 +940,7 @@ class WebformSubmissionExporter implements WebformSubmissionExporterInterface {
       $this->getExporter()->addToArchive(
         $export_file_path,
         $this->getBaseFileName(),
-        ['remove_path' => $this->getFileTempDirectory(), 'close' => TRUE]
+        ['remove_path' => $this->getFileTempDirectory(), 'close' => TRUE, 'is_file' => TRUE]
       );
       @unlink($export_file_path);
     }
@@ -1177,7 +1181,7 @@ class WebformSubmissionExporter implements WebformSubmissionExporterInterface {
    */
   public function getFileTempDirectory() {
     $root_directory = $this->configFactory->get('webform.settings')->get('export.temp_directory') ?: $this->fileSystem->getTempDirectory();
-    $directory = rtrim($root_directory, '/\\') . '/webform';
+    $directory = rtrim($root_directory, '/\\') . '/webform/' . (int) \Drupal::currentUser()->id();
     if (!$this->fileSystem->prepareDirectory($directory, FileSystemInterface::CREATE_DIRECTORY | FileSystemInterface::MODIFY_PERMISSIONS)) {
       throw new \RuntimeException('Unable to prepare the Webform export directory.');
     }

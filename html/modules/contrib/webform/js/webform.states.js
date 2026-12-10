@@ -64,6 +64,19 @@
   // Dependents.
   /* ************************************************************************ */
 
+  // Core passes dependee selectors to jQuery, which interprets HTML as markup.
+  // Reject HTML before calling core.
+  const { initializeDependee } = Drupal.states.Dependent.prototype;
+  Drupal.states.Dependent.prototype.initializeDependee = function (
+    selector,
+    dependeeStates,
+  ) {
+    if (selector.trimStart().startsWith('<')) {
+      return;
+    }
+    initializeDependee.call(this, selector, dependeeStates);
+  };
+
   // Adds pattern, less than, and greater than support to #state API.
   // @see http://drupalsun.com/julia-evans/2012/03/09/extending-form-api-states-regular-expressions
   Drupal.states.Dependent.comparisons.Object = function (reference, value) {

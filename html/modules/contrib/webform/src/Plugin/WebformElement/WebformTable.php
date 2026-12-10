@@ -219,6 +219,7 @@ class WebformTable extends WebformElementBase {
           '#title' => $this->t('Header attributes (YAML)'),
           '#decode_value' => TRUE,
           '#error_no_message' => TRUE,
+          '#access' => $this->currentUser->hasPermission('edit webform source'),
         ],
       ],
     ];

@@ -305,6 +305,10 @@ class WebformEntityController extends ControllerBase implements ContainerInjecti
     // Get variants from '_webform_variant' query string parameter.
     $query = $request->query->all();
     $webform_variant = $query['_webform_variant'] ?? [];
+    // Ignore query values for elements that are not variants.
+    $webform_variant = is_array($webform_variant)
+      ? array_intersect_key($webform_variant, array_flip($webform->getElementsVariant()))
+      : [];
     if ($webform_variant && ($webform->access('update') || $webform->access('test'))) {
       return $webform_variant;
     }

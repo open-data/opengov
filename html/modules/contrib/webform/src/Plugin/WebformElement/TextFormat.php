@@ -3,11 +3,12 @@
 namespace Drupal\webform\Plugin\WebformElement;
 
 use Drupal\Component\Serialization\Json;
+use Drupal\Component\Utility\Html;
+use Drupal\Component\Utility\Xss;
 use Drupal\Core\Form\FormStateInterface;
 use Drupal\Core\Mail\MailFormatHelper;
 use Drupal\Core\Render\Element;
 use Drupal\filter\Entity\FilterFormat;
-use Drupal\user\Entity\User;
 use Drupal\webform\Plugin\WebformElementBase;
 use Drupal\webform\WebformSubmissionInterface;
 
@@ -68,21 +69,8 @@ class TextFormat extends WebformElementBase {
     parent::prepare($element, $webform_submission);
     $this->setElementDefaultCallback($element, 'process');
 
-    // Make sure allowed formats are supported for the current user.
-    // @see \Drupal\filter\Element\TextFormat::processFormat
-    if (isset($element['#allowed_formats'])) {
-      $formats = array_intersect_key(
-        filter_formats($this->currentUser),
-        array_flip($element['#allowed_formats'])
-      );
-      if (empty($formats)) {
-        // Unsetting the allowed formats allows the user's default format
-        // to be used.
-        unset($element['#allowed_formats']);
-        // Set the #format to empty string to disable the text format.
-        $element['#format'] = '';
-      }
-    }
+    // Core intersects this list with the current user's text formats.
+    $element['#allowed_formats'] = static::getAllowedFormats($element);
 
     $element['#process'][] = [get_class($this), 'process'];
     $element['#after_build'] = [[get_class($this), 'afterBuild']];
@@ -233,6 +221,22 @@ class TextFormat extends WebformElementBase {
         $element['#default_value'] = $element['#default_value']['value'];
       }
     }
+
+    // Core selects the user's default from the available formats when unset.
+    $allowed_formats = array_intersect_key(
+      filter_formats($this->currentUser),
+      array_flip($element['#allowed_formats']),
+    );
+    if (!is_string($element['#format'] ?? NULL) || !isset($allowed_formats[$element['#format']])) {
+      if ($allowed_formats) {
+        unset($element['#format']);
+      }
+      else {
+        // Core expects #format even when no format is available.
+        $element['#format'] = '';
+        $element['#default_value'] = '';
+      }
+    }
   }
 
   /**
@@ -243,16 +247,16 @@ class TextFormat extends WebformElementBase {
 
     $format = $value['format'] ?? $this->getItemFormat($element);
     $value = $value['value'] ?? $value;
+
     switch ($format) {
       case 'raw':
         return $value;
 
       case 'value':
-        $default_format = filter_default_format(User::load($webform_submission->getOwnerId()));
-        return check_markup($value, $default_format);
-
       default:
-        return check_markup($value, $format);
+        return static::isAllowedFormat($element, $format)
+          ? check_markup($value, $format)
+          : Html::escape((string) $value);
     }
   }
 
@@ -264,19 +268,11 @@ class TextFormat extends WebformElementBase {
 
     $format = $value['format'] ?? $this->getItemFormat($element);
     $value = $value['value'] ?? $value;
-    switch ($format) {
-      case 'raw':
-        return $value;
-
-      case 'value':
-      default:
-        $html = $this->formatHtml($element, $webform_submission);
-        // Convert any HTML to plain-text.
-        $html = MailFormatHelper::htmlToText($html);
-        // Wrap the mail body for sending.
-        $html = MailFormatHelper::wrapMail($html);
-        return $html;
+    if (!static::isAllowedFormat($element, $format)) {
+      return (string) $value;
     }
+    $html = check_markup($value, $format);
+    return MailFormatHelper::wrapMail(MailFormatHelper::htmlToText($html));
   }
 
   /**
@@ -328,7 +324,7 @@ class TextFormat extends WebformElementBase {
     $form['text_format']['allowed_formats'] = [
       '#type' => 'checkboxes',
       '#title' => $this->t('Allowed formats'),
-      '#description' => $this->t('Please check the formats that are available for this element. Leave blank to allow all available formats.'),
+      '#description' => $this->t('Leave blank to use the global Webform text-format list. Selected formats further restrict that list.'),
       '#options' => $options,
     ];
     $form['text_format']['hide_help'] = [
@@ -396,6 +392,77 @@ class TextFormat extends WebformElementBase {
 
     $uuids = _webform_parse_file_uuids($value['value']);
     _webform_delete_file_usage($uuids, $webform_submission->getEntityTypeId(), $webform_submission->id(), 0);
+  }
+
+  /**
+   * Returns the formats permitted by both global and element settings.
+   *
+   * @param array $element
+   *   The element.
+   *
+   * @return array
+   *   An array of allowed format IDs.
+   */
+  public static function getAllowedFormats(array $element): array {
+    $formats = \Drupal::config('webform.settings')->get('text_format.allowed_formats')
+      ?: static::getDefaultAllowedFormats();
+    if (!empty($element['#allowed_formats'])) {
+      $formats = array_intersect($formats, $element['#allowed_formats']);
+    }
+
+    /** @var \Drupal\filter\FilterFormatInterface[] $filters */
+    $filters = FilterFormat::loadMultiple($formats);
+
+    $allowed = [];
+    foreach ($filters as $format_id => $filter) {
+      if ($filter->status()) {
+        $allowed[] = $format_id;
+      }
+    }
+    return $allowed;
+  }
+
+  /**
+   * Checks whether a stored format may render this element.
+   *
+   * @param array $element
+   *   The element.
+   * @param string $format
+   *   The format to check.
+   *
+   * @return bool
+   *   TRUE if the format is allowed, FALSE otherwise.
+   */
+  public static function isAllowedFormat(array $element, $format) {
+    return in_array($format, static::getAllowedFormats($element), TRUE);
+  }
+
+  /**
+   * Returns formats whose HTML restrictions exclude unsafe tags.
+   */
+  protected static function getDefaultAllowedFormats() {
+    $allowed = &drupal_static(__METHOD__);
+    if ($allowed === NULL) {
+      $allowed = [];
+      foreach (FilterFormat::loadMultiple() as $format) {
+        if (!$format->status()) {
+          continue;
+        }
+        $filters = $format->get('filters') ?? [];
+        if (!empty($filters['filter_html']['status']) || !empty($filters['filter_html_escape']['status'])) {
+          $restrictions = $format->getHtmlRestrictions();
+          if (!is_array($restrictions) || !isset($restrictions['allowed'])) {
+            continue;
+          }
+          // The asterisk defines attributes shared by all tags, not a tag.
+          $tags = array_diff(array_keys($restrictions['allowed']), ['*']);
+          if (!array_diff($tags, Xss::getAdminTagList())) {
+            $allowed[] = $format->id();
+          }
+        }
+      }
+    }
+    return $allowed;
   }
 
 }

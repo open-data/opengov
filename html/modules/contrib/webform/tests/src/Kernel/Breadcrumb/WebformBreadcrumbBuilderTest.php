@@ -139,7 +139,6 @@ class WebformBreadcrumbBuilderTest extends UnitTestCase {
     // Add a translation manager for t().
     $translation_manager = $this->getStringTranslationStub();
     $property = new \ReflectionProperty('Drupal\webform\Breadcrumb\WebformBreadcrumbBuilder', 'stringTranslation');
-    $property->setAccessible(TRUE);
     $property->setValue($this->breadcrumbBuilder, $translation_manager);
 
     // Setup mock cache context container.

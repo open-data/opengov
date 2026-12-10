@@ -4,6 +4,7 @@ namespace Drupal\webform\Form;
 
 use Drupal\Component\Serialization\Json;
 use Drupal\Component\Utility\Html;
+use Drupal\Component\Utility\UrlHelper;
 use Drupal\Core\Ajax\AjaxResponse;
 use Drupal\Core\Ajax\AnnounceCommand;
 use Drupal\Core\Ajax\HtmlCommand;
@@ -363,7 +364,17 @@ trait WebformAjaxFormTrait {
     // Always check the ?destination which is used by the off-canvas/system tray.
     if ($this->getRequest()->get('destination')) {
       $destination = $this->getRedirectDestination()->get();
-      return str_starts_with($destination, $destination) ? $destination : base_path() . $destination;
+      // Only allow local paths from the request. Browser URL parsing can turn
+      // whitespace or backslashes into an external redirect.
+      if (is_string($destination)
+        && $destination !== ''
+        && $destination === trim($destination)
+        && !preg_match('/[\x00-\x1F\x7F]/', $destination)
+        && !str_contains($destination, '\\')
+        && !UrlHelper::isExternal($destination)
+        && !preg_match('/^[a-z][a-z0-9+.-]*:/i', $destination)) {
+        return str_starts_with($destination, '/') ? $destination : base_path() . $destination;
+      }
     }
 
     // ISSUE:

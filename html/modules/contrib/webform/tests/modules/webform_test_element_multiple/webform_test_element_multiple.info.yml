@@ -1,0 +1,12 @@
+name: 'Webform multiple diagnostic test'
+type: module
+description: 'Traces multiple element values through form processing.'
+package: Testing
+dependencies:
+  - 'drupal:file'
+  - 'webform:webform'
+
+# Information added by Drupal.org packaging script on 2026-12-09
+version: '6.3.2'
+project: 'webform'
+datestamp: 1796837465

@@ -46,6 +46,8 @@ abstract class WebformManagedFileBase extends WebformElementBase implements Webf
    */
   protected static $downloadMimeTypes = [
     'application/atom',
+    'application/hta',
+    'application/octet-stream',
     'application/pdf',
     'application/xml',
     'text/html',
@@ -892,10 +894,68 @@ abstract class WebformManagedFileBase extends WebformElementBase implements Webf
     $form_object = $form_state->getFormObject();
     if ($input !== FALSE
       && !empty($input['fids'])
-      && $form_object instanceof WebformSubmissionForm
-      && $form_object->getOperation() === 'add') {
+      && $form_object instanceof WebformSubmissionForm) {
+      // Files already attached to this submission are trusted on edit. Core
+      // otherwise rejects permanent files, including private files that
+      // Webform authorizes through the submission.
+      $existing_fids = [];
+      /** @var \Drupal\webform\WebformSubmissionInterface $webform_submission */
+      $webform_submission = $form_object->getEntity();
+      // A restored draft on the add form is a saved submission too: trust
+      // its stored files. A duplicate is new but copies stored data.
+      if ($form_object->getOperation() !== 'add' || !$webform_submission->isNew()) {
+        // Composite file children have no #webform_key in the processed form.
+        // Find the parent that declares this child instead of treating the
+        // form's row index as a submission data key.
+        if (empty($element['#webform_key']) && !empty($element['#parents'])) {
+          $parents = $element['#parents'];
+          $child_key = end($parents);
+          $parent_key = '';
+          // #parents also contains Form API wrappers and possibly containers.
+          // Only an element declaring this child is its composite parent.
+          foreach (array_slice($parents, 0, -1) as $candidate) {
+            if (!is_string($candidate) || in_array($candidate, ['items', '_item_'], TRUE)) {
+              continue;
+            }
+            $parent_element = $webform_submission->getWebform()->getElement($candidate);
+            if (isset($parent_element['#webform_composite_elements'][$child_key])) {
+              $parent_key = $candidate;
+              break;
+            }
+          }
+          // Use saved submission data: #default_value can be rebuilt from
+          // submitted input when a row is added or reordered.
+          $parent_data = $webform_submission->getElementData($parent_key);
+          if (is_array($parent_data)) {
+            // A saved file may move to another row when the composite is
+            // sorted. Trust only files stored for this child in this
+            // submission, regardless of their current row position.
+            // Multiple composites add form-only wrappers around each row.
+            // @see \Drupal\webform\Element\WebformMultiple::buildElementRow
+            $parent_index = array_search($parent_key, $parents, TRUE);
+            $rows = ($parents[$parent_index + 1] ?? NULL) === 'items' ? $parent_data : [$parent_data];
+            foreach ($rows as $row) {
+              if (!is_array($row) || !isset($row[$child_key])) {
+                continue;
+              }
+              $row_fids = array_map('intval', (array) $row[$child_key]);
+              $existing_fids = array_merge($existing_fids, $row_fids);
+            }
+          }
+        }
+
+        elseif (!empty($element['#webform_key'])) {
+          $element_data = $webform_submission->getElementData($element['#webform_key']);
+          $existing_fids = array_map('intval', (array) $element_data);
+        }
+      }
       $fids = array_map('intval', array_filter(explode(' ', $input['fids'])));
       foreach ($fids as $fid) {
+        // Only IDs already stored for this file element may bypass validation;
+        // newly submitted IDs must pass the temporary-file access checks.
+        if (in_array($fid, $existing_fids, TRUE)) {
+          continue;
+        }
         $file = File::load($fid);
         $is_invalid = (!$file || !$file->isTemporary() || !$file->access('download'));
         if (!$is_invalid && $file->getOwnerId() != \Drupal::currentUser()->id()) {
@@ -912,7 +972,11 @@ abstract class WebformManagedFileBase extends WebformElementBase implements Webf
         if ($is_invalid) {
           // Do not include the file name because doing so confirms that a
           // tampered file id maps to an existing managed file.
-          $form_state->setError($element, t('The uploaded file is invalid.'));
+          // Validation runs only once per request. A rebuild after submit
+          // (for example "Save draft") must not set errors again.
+          if (!$form_state->isValidationComplete()) {
+            $form_state->setError($element, t('The uploaded file is invalid.'));
+          }
           $input['fids'] = '';
           break;
         }
@@ -942,7 +1006,19 @@ abstract class WebformManagedFileBase extends WebformElementBase implements Webf
       if ($element_data) {
         $element_fids = (array) $element_data;
         $default_fids = $element['#default_value'];
-        $result['fids'] = array_values(array_intersect($default_fids, $element_fids));
+        $restore_fids = array_values(array_intersect($default_fids, $element_fids));
+        // A new submission's data can come from untrusted defaults, such as a
+        // webform field's default data. Only restore the current user's
+        // temporary uploads there; stored files are trusted on saved
+        // submissions only.
+        if ($webform_submission->isNew()) {
+          $current_uid = (int) \Drupal::currentUser()->id();
+          $restore_fids = array_values(array_filter($restore_fids, function ($fid) use ($current_uid) {
+            $file = File::load($fid);
+            return $file && $file->isTemporary() && (int) $file->getOwnerId() === $current_uid;
+          }));
+        }
+        $result['fids'] = $restore_fids;
       }
     }
 

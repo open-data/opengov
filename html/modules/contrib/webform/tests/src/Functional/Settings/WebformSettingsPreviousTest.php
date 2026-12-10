@@ -73,6 +73,45 @@ class WebformSettingsPreviousTest extends WebformBrowserTestBase {
       ->save();
     $this->drupalGet('/webform/contact');
     $assert_session->responseContains('{custom_previous_submissions}');
+
+    /* ********************************************************************** */
+    // Previous submission message markup.
+    /* ********************************************************************** */
+
+    $builder = $this->drupalCreateUser(['create webform', 'edit own webform']);
+    $visitor = $this->drupalCreateUser(['view own webform submission']);
+
+    $this->drupalLogin($builder);
+    $this->drupalGet('/admin/structure/webform/add');
+    $this->submitForm(['id' => 'message_markup', 'title' => 'Message markup'], 'Save');
+
+    $webform = Webform::load('message_markup');
+    $webform->setElements(['name' => ['#type' => 'textfield', '#title' => 'Name']])->save();
+
+    $this->drupalLogin($visitor);
+    $this->drupalGet('/webform/message_markup');
+    $this->submitForm(['name' => 'Visitor'], 'Submit');
+
+    $this->drupalLogin($builder);
+    $this->drupalGet('/admin/structure/webform/manage/message_markup/settings/submissions');
+
+    // Check the builder can edit the previous submission message.
+    $assert_session->statusCodeEquals(200);
+    $this->submitForm([
+      'previous_submission_message[value][value]' => 'Previous submission <a href="#">View it</a> <img src=x onerror="window.webformXssExecuted = true">',
+    ], 'Save');
+
+    $this->drupalLogin($visitor);
+    $this->drupalGet('/webform/message_markup');
+
+    // Check the previous submission message and link are rendered.
+    $assert_session->statusCodeEquals(200);
+    $assert_session->responseContains('Previous submission');
+    $assert_session->responseContains('View it</a>');
+    $assert_session->elementExists('css', 'a[href^="' . $base_path . 'webform/message_markup/submissions/"]');
+
+    // Check unsafe markup is filtered.
+    $assert_session->responseNotContains('<img src=x onerror="window.webformXssExecuted = true">');
   }
 
 }

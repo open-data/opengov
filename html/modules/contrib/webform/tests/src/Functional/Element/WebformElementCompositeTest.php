@@ -2,6 +2,7 @@
 
 namespace Drupal\Tests\webform\Functional\Element;
 
+use Behat\Mink\Driver\BrowserKitDriver;
 use Drupal\webform\Entity\Webform;
 
 /**
@@ -10,6 +11,11 @@ use Drupal\webform\Entity\Webform;
  * @group webform
  */
 class WebformElementCompositeTest extends WebformElementBrowserTestBase {
+
+  /**
+   * {@inheritdoc}
+   */
+  protected static $modules = ['webform', 'webform_ui'];
 
   /**
    * Webforms to load.
@@ -146,6 +152,77 @@ webform_element_composite_advanced:
     // $assert_session->responseContains('<input data-drupal-selector="edit-radios-wrapper-fieldset-element-descriptions-one" aria-describedby="edit-radios-wrapper-fieldset-element-descriptions-one--description" type="radio" id="edit-radios-wrapper-fieldset-element-descriptions-one" name="radios_wrapper_fieldset_element_descriptions" value="One" class="form-radio" />');
     // $assert_session->responseContains('<div id="edit-radios-wrapper-fieldset-element-descriptions-one--description" class="webform-element-description">This is a radio description</div>');
     // phpcs:enable
+  }
+
+  /**
+   * Tests that a limited webform owner cannot persist custom properties.
+   */
+  public function testCustomPropertiesRequireSourcePermission(): void {
+    $account = $this->drupalCreateUser([
+      'access content',
+      'access webform overview',
+      'create webform',
+      'edit own webform',
+      'view own webform submission',
+    ]);
+    $this->drupalLogin($account);
+
+    // Create and own the webform through the UI.
+    $this->drupalGet('/admin/structure/webform/add');
+    $this->submitForm([
+      'id' => 'test_composite_security',
+      'title' => 'Test composite security',
+    ], 'Save');
+
+    // Add the composite through the UI.
+    $this->drupalGet('/admin/structure/webform/manage/test_composite_security/element/add/webform_custom_composite');
+    $this->submitForm([
+      'key' => 'composite',
+      'properties[element][elements][items][0][key]' => 'textfield',
+      'properties[element][elements][items][0][type]' => 'textfield',
+      'properties[element][elements][items][0][title]' => 'Textfield',
+      'title' => 'Composite',
+    ], 'Save');
+
+    $this->drupalGet('/admin/structure/webform/manage/test_composite_security/element/composite/edit');
+    $assert_session = $this->assertSession();
+    $assert_session->statusCodeEquals(200);
+
+    $field = 'properties[element][elements][items][0][custom]';
+    // Check that restricted editors have no client-side custom property field.
+    $assert_session->responseNotContains('name="' . $field . '"');
+
+    // Check that a forged submission cannot introduce custom properties.
+    $driver = $this->getSession()->getDriver();
+    $this->assertInstanceOf(BrowserKitDriver::class, $driver);
+    $input = $driver->getClient()->getCrawler()->filter('form')->form()->getPhpValues();
+    $input['op'] = 'Save';
+    $input['properties']['element']['elements']['items'][0]['custom'] = "attributes:\n  onmouseover: alert('webform-security')\n";
+    // Check that a forged raw property key cannot bypass the custom field.
+    $input['properties']['element']['elements']['items'][0]['attributes']['onfocus'] = "alert('webform-security-raw')";
+    $driver->getClient()->request('POST', $this->getSession()->getCurrentUrl(), $input);
+
+    $webform = Webform::load('test_composite_security');
+    $elements = $webform->getElementsDecoded();
+
+    $this->drupalLogout();
+    $this->drupalGet('/webform/test_composite_security');
+    $assert_session->statusCodeEquals(200);
+    $assert_session->responseNotContains('onmouseover="alert(');
+    $assert_session->responseNotContains('onfocus="alert(');
+
+    $this->assertArrayNotHasKey('onmouseover', $elements['composite']['#element']['textfield']['#attributes'] ?? []);
+    $this->assertArrayNotHasKey('onfocus', $elements['composite']['#element']['textfield']['#attributes'] ?? []);
+
+    // Check that a restricted editor retains existing trusted custom settings.
+    $elements['composite']['#element']['textfield']['#attributes']['data-preserved'] = 'yes';
+    $webform->setElements($elements)->save();
+    $this->drupalLogin($account);
+    $this->drupalGet('/admin/structure/webform/manage/test_composite_security/element/composite/edit');
+    $this->submitForm([], 'Save');
+    $webform = Webform::load('test_composite_security');
+    $elements = $webform->getElementsDecoded();
+    $this->assertSame('yes', $elements['composite']['#element']['textfield']['#attributes']['data-preserved'] ?? NULL);
   }
 
 }

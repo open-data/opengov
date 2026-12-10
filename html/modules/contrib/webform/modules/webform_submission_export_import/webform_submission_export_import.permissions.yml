@@ -1,0 +1,4 @@
+'access webform submission export import':
+  title: 'Access webform submission export/import'
+  description: 'Allows users to upload and download webform submission export/import files.'
+  restrict access: true
