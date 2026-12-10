@@ -1,0 +1,69 @@
+name: Composer Security Audit Pipeline
+
+on:
+  push:
+    branches: [ master ]
+    paths:
+      - 'composer.json'
+      - 'composer.lock'
+  schedule:
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+
+permissions:
+    contents: read
+
+jobs:
+  security-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          submodules: false
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          tools: composer
+
+      - name: Run Composer Audit
+        id: audit
+        continue-on-error: true
+        run: |
+          composer audit --locked --no-interaction --no-scripts --no-cache --abandoned=ignore --no-ansi > composer-audit_report.txt 2>&1
+
+      - name: Create Slack Payload File
+        if: steps.audit.outcome == 'failure'
+        run: |
+          node -e '
+            const fs = require("fs");
+            const repo = process.env.GITHUB_REPOSITORY || "repo";
+            const serverUrl = process.env.GITHUB_SERVER_URL || "https://github.com";
+            const runId = process.env.GITHUB_RUN_ID || "";
+            const runUrl = `${serverUrl}/${repo}/actions/runs/${runId}`;            
+            let logs = "";
+            if (fs.existsSync("composer-audit_report.txt")) {
+              logs = fs.readFileSync("composer-audit_report.txt", "utf8");
+            }
+            if (logs.length > 35000) {
+              logs = logs.slice(0, 35000) + "\n... [output truncated — view full logs in GitHub Actions]";
+            }              
+            const payload = {
+              text: `:rotating_light: Vulnerabilities detected in repo: *${repo}*\n\n\`\`\`\n${logs}\`\`\`\n<${runUrl}|View Workflow Run>`
+            };
+            fs.writeFileSync("slack_payload.json", JSON.stringify(payload));
+          '
+
+      - name: Send Slack Notification
+        if: hashFiles('slack_payload.json') != ''
+        uses: slackapi/slack-github-action@v4
+        with:
+          webhook: ${{ secrets.SLACK_WEBHOOK_URL }}
+          webhook-type: incoming-webhook
+          payload-file-path: ./slack_payload.json
+
+      - name: Fail workflow if vulnerabilities were found
+        if: steps.audit.outcome == 'failure'
+        run: exit 1
