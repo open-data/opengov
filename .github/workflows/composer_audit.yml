@@ -10,12 +10,17 @@ on:
     - cron: '0 6 * * *'
   workflow_dispatch:
 
+permissions:
+    contents: read
+
 jobs:
   security-audit:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
+        with:
+          submodules: false
 
       - name: Set up PHP
         uses: shivammathur/setup-php@v2
