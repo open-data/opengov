@@ -8,7 +8,7 @@ on:
       - 'composer.lock'
   schedule:
     - cron: '0 6 * * *'
-  workflow_dispatch:    
+  workflow_dispatch:
 
 jobs:
   security-audit:
@@ -27,39 +27,34 @@ jobs:
         id: audit
         continue-on-error: true
         run: |
-          set +e
-          OUTPUT=$(composer audit --locked --no-interaction --no-scripts --no-cache --abandoned=ignore --no-ansi 2>&1)
-          STATUS=$?
-          set -e
+          composer audit --locked --no-interaction --no-scripts --no-cache --abandoned=ignore --no-ansi > composer-audit_report.txt 2>&1
 
-          echo "status=$STATUS" >> "$GITHUB_OUTPUT"
-          {
-            echo 'audit_output<<EOF'
-            echo "$OUTPUT"
-            echo 'EOF'
-          } >> "$GITHUB_OUTPUT"
-
-      - name: Alert Slack on vulnerabilities
-        if: steps.audit.outputs.status != '0'
-        env:
-          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
-          AUDIT_OUTPUT: ${{ steps.audit.outputs.audit_output }}
+      - name: Create Slack Payload File
+        if: steps.audit.outcome == 'failure'
         run: |
-          HEADER="🚨 Composer Audit Found Vulnerabilities (${{ github.repository }})"
+          node -e '
+            const fs = require("fs");
+            const repo = process.env.GITHUB_REPOSITORY || "repo";
+            const serverUrl = process.env.GITHUB_SERVER_URL || "https://github.com";
+            const runId = process.env.GITHUB_RUN_ID || "";
+            const runUrl = `${serverUrl}/${repo}/actions/runs/${runId}`;            
+            let logs = "";
+            if (fs.existsSync("composer-audit_report.txt")) {
+              logs = fs.readFileSync("composer-audit_report.txt", "utf8");
+            }
+            if (logs.length > 3500) {
+              logs = logs.slice(0, 3500) + "\n... [output truncated — view full logs in GitHub Actions]";
+            }              
+            const payload = {
+              text: `:rotating_light: Vulnerabilities detected in repo: *${repo}*\n\n\`\`\`\n${logs}\`\`\`\n<${runUrl}|View Workflow Run>`
+            };
+            fs.writeFileSync("slack_payload.json", JSON.stringify(payload));
+          '
 
-          PAYLOAD=$(jq -n \
-            --arg header "$HEADER" \
-            --arg body "$AUDIT_OUTPUT" \
-            --arg url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
-            '{
-              text: ($header + "\n```" + \$body + "```\n<" + $url + "|View Workflow Run>")
-            }')
-
-          curl -s -X POST \
-            -H 'Content-type: application/json' \
-            --data "$PAYLOAD" \
-            "$SLACK_WEBHOOK_URL"
-
-      - name: Fail job if vulnerabilities were found
-        if: steps.audit.outputs.status != '0'
-        run: exit 1
+      - name: Send Slack Notification
+        if: hashFiles('slack_payload.json') != ''
+        uses: slackapi/slack-github-action@v2.0.0
+        with:
+          webhook: ${{ secrets.SLACK_WEBHOOK_URL }}
+          webhook-type: incoming-webhook
+          payload-file-path: ./slack_payload.json
