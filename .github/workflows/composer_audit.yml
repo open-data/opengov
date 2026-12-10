@@ -47,8 +47,8 @@ jobs:
             if (fs.existsSync("composer-audit_report.txt")) {
               logs = fs.readFileSync("composer-audit_report.txt", "utf8");
             }
-            if (logs.length > 35000) {
-              logs = logs.slice(0, 35000) + "\n... [output truncated — view full logs in GitHub Actions]";
+            if (logs.length > 4000) {
+              logs = logs.slice(0, 4000) + "\n... [output truncated — view full logs in GitHub Actions]";
             }              
             const payload = {
               text: `:rotating_light: Vulnerabilities detected in repo: *${repo}*\n\n\`\`\`\n${logs}\`\`\`\n<${runUrl}|View Workflow Run>`
