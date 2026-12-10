@@ -35,12 +35,18 @@ jobs:
           node -e '
             const fs = require("fs");
             const repo = process.env.GITHUB_REPOSITORY || "repo";
+            const serverUrl = process.env.GITHUB_SERVER_URL || "https://github.com";
+            const runId = process.env.GITHUB_RUN_ID || "";
+            const runUrl = `${serverUrl}/${repo}/actions/runs/${runId}`;            
             let logs = "";
             if (fs.existsSync("composer-audit_report.txt")) {
               logs = fs.readFileSync("composer-audit_report.txt", "utf8");
             }
+            if (logs.length > 3500) {
+              logs = logs.slice(0, 3500) + "\n... [output truncated — view full logs in GitHub Actions]";
+            }              
             const payload = {
-              text: `:rotating_light: Vulnerabilities detected in repo: *${repo}* \n\n\`\`\`\n${logs}\`\`\``
+              text: `:rotating_light: Vulnerabilities detected in repo: *${repo}*\n\n\`\`\`\n${logs}\`\`\`\n<${runUrl}|View Workflow Run>`
             };
             fs.writeFileSync("slack_payload.json", JSON.stringify(payload));
           '
