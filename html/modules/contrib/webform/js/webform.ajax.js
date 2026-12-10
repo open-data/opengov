@@ -241,6 +241,12 @@
    *   The XMLHttpRequest status.
    */
   Drupal.AjaxCommands.prototype.webformRefresh = function (ajax, response, status) {
+    // The server restricts request destinations to local paths. Configured
+    // confirmation URLs may point to an external HTTP(S) site.
+    if (!Drupal.webform.xss.isAllowedUrl(response.url, ['http:', 'https:'], false)) {
+      return;
+    }
+
     // Get URL path name.
     // @see https://stackoverflow.com/questions/6944744/javascript-get-portion-of-url-path
     var a = document.createElement('a');

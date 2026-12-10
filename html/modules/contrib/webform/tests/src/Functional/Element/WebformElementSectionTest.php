@@ -2,6 +2,8 @@
 
 namespace Drupal\Tests\webform\Functional\Element;
 
+use Drupal\webform\Entity\Webform;
+
 /**
  * Tests for element section.
  *
@@ -10,11 +12,16 @@ namespace Drupal\Tests\webform\Functional\Element;
 class WebformElementSectionTest extends WebformElementBrowserTestBase {
 
   /**
+   * {@inheritdoc}
+   */
+  protected static $modules = ['webform', 'webform_ui'];
+
+  /**
    * Webforms to load.
    *
    * @var array
    */
-  protected static $testWebforms = ['test_element_section'];
+  protected static $testWebforms = ['test_element_section', 'test_form_preview'];
 
   /**
    * Test element section.
@@ -63,6 +70,76 @@ class WebformElementSectionTest extends WebformElementBrowserTestBase {
     $this->drupalGet('/webform/test_element_section');
     $assert_session->responseNotContains('<h2 class="webform-section-title js-form-required form-required">');
     $assert_session->responseContains('<address class="webform-section-title js-form-required form-required">');
+
+    // Check that a builder's custom title tag cannot add markup to the form.
+    $webform = Webform::create([
+      'id' => 'section_title_tag',
+      'title' => 'Section title tag',
+      'elements' => <<<'YAML'
+section:
+  '#type': webform_section
+  '#title': Section title
+  '#title_tag': h2
+YAML,
+    ]);
+    $builder = $this->drupalCreateUser(['create webform', 'edit own webform']);
+    $webform->setOwnerId($builder->id());
+    $webform->save();
+
+    $this->drupalLogin($builder);
+    $this->drupalGet('/admin/structure/webform/manage/section_title_tag/element/section/edit');
+    $assert_session->statusCodeEquals(200);
+    $this->submitForm(['properties[title]' => 'Updated section title'], 'Save');
+    \Drupal::entityTypeManager()->getStorage('webform')->resetCache(['section_title_tag']);
+    $webform = Webform::load('section_title_tag');
+    $this->assertSame('Updated section title', $webform->getElementsDecoded()['section']['#title']);
+
+    $this->drupalGet('/admin/structure/webform/manage/section_title_tag/element/section/edit');
+    $this->submitForm([
+      'properties[title_tag][select]' => '_other_',
+      'properties[title_tag][other]' => 'img src=x onerror=window.webformSectionTitleTagExecuted=true',
+    ], 'Save');
+    \Drupal::entityTypeManager()->getStorage('webform')->resetCache(['section_title_tag']);
+    $webform = Webform::load('section_title_tag');
+    $elements = $webform->getElementsDecoded();
+    $this->assertSame('img src=x onerror=window.webformSectionTitleTagExecuted=true', $elements['section']['#title_tag']);
+    $this->drupalLogout();
+
+    $this->drupalGet('/webform/section_title_tag');
+    $assert_session->statusCodeEquals(200);
+    $assert_session->responseContains('<h2 class="webform-section-title">Updated section title</h2>');
+    $assert_session->responseNotContains('onerror=window.webformSectionTitleTagExecuted');
+
+    // A syntactically valid but unsafe tag must also be replaced.
+    $elements['section']['#title_tag'] = 'script';
+    $webform->setElements($elements)->save();
+    $this->drupalGet('/webform/section_title_tag');
+    $assert_session->responseContains('<h2 class="webform-section-title">Updated section title</h2>');
+
+    // The configured label option must remain available.
+    $elements['section']['#title_tag'] = 'label';
+    $webform->setElements($elements)->save();
+    $this->drupalGet('/webform/section_title_tag');
+    $assert_session->responseContains('<label class="webform-section-title">Updated section title</label>');
+
+    // Check preview title tags, which bypass element preparation.
+    $webform = Webform::load('test_form_preview');
+    $webform->setSetting('wizard_page_type', 'webform_section')
+      ->setSetting('wizard_page_title_tag', 'h3')
+      ->setSetting('preview_label', 'Preview')
+      ->save();
+
+    $this->drupalGet('/webform/test_form_preview');
+    $this->submitForm([], 'Preview');
+    // Check that a supported preview heading tag is retained.
+    $assert_session->responseContains('<h3 class="webform-section-title">Preview</h3>');
+
+    $webform->setSetting('wizard_page_title_tag', 'h2 data-preview-title-marker=unsafe')->save();
+    $this->drupalGet('/webform/test_form_preview');
+    $this->submitForm([], 'Preview');
+    // Check that an unsafe preview heading tag falls back to h2.
+    $assert_session->responseContains('<h2 class="webform-section-title">Preview</h2>');
+    $assert_session->responseNotContains('data-preview-title-marker=unsafe');
   }
 
 }

@@ -20,7 +20,7 @@ class WebformElementPrepopulateTest extends WebformElementBrowserTestBase {
    *
    * @var array
    */
-  protected static $modules = ['file', 'webform'];
+  protected static $modules = ['file', 'webform', 'webform_ui'];
 
   /**
    * Webforms to load.
@@ -98,6 +98,19 @@ class WebformElementPrepopulateTest extends WebformElementBrowserTestBase {
     $this->drupalGet('/webform/test_element_prepopulate', ['query' => ['managed_file_prepopulate_01' => $fid]]);
     $field = $assert_session->fieldExists('files[managed_file_prepopulate_01]');
     $this->assertEmpty($field->getAttribute('value'));
+
+    // Check that the element warning follows its prepopulate checkbox.
+    $this->drupalLogin($this->rootUser);
+    $this->drupalGet('/admin/structure/webform/manage/test_element_prepopulate/element/textfield_prepopulate_01/edit');
+    $warning_xpath = '//div[contains(@class, "webform-message") and contains(., "URL parameters can prepopulate this element")]';
+    $warning = $this->getSession()->getPage()->find('xpath', $warning_xpath);
+    $this->assertNotNull($warning);
+    $this->assertStringContainsString('Element access rules do not protect its value when prepopulation is enabled.', $warning->getText());
+    $this->assertSame(
+      ['visible' => [':input[name="properties[prepopulate]"]' => ['checked' => TRUE]]],
+      json_decode($warning->getAttribute('data-drupal-states'), TRUE),
+    );
+    $this->assertNotNull($this->getSession()->getPage()->find('xpath', $warning_xpath . '/following::input[@name="properties[prepopulate]"]'));
   }
 
 }

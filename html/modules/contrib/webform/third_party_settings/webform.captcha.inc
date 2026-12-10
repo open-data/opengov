@@ -35,7 +35,19 @@ function _captcha_webform_submission_form_after_build(array $form, FormStateInte
   // webform.
   // @see /admin/config/people/captcha
   // @see captcha_form_alter()
-  if (!isset($form['captcha']) || !isset($form['captcha']['add_captcha'])) {
+  // CAPTCHA 2.0.12 and later puts its element in the webform's elements,
+  // just before the webform's actions. Older versions put it at the top of
+  // the form.
+  // @see _captcha_get_captcha_placement()
+  // @todo Remove the check for $form['captcha'] once Webform requires
+  //   CAPTCHA 2.0.12 or later.
+  if (isset($form['elements']['captcha']['add_captcha'])) {
+    $captcha = &$form['elements']['captcha'];
+  }
+  elseif (isset($form['captcha']['add_captcha'])) {
+    $captcha = &$form['captcha'];
+  }
+  else {
     return $form;
   }
 
@@ -52,7 +64,7 @@ function _captcha_webform_submission_form_after_build(array $form, FormStateInte
   foreach ($elements as $key => &$element) {
     if (WebformElementHelper::isType($element, 'captcha')) {
       // Update the details element's title.
-      $form['captcha']['#title'] = t('CAPTCHA: challenge enabled');
+      $captcha['#title'] = t('CAPTCHA: challenge enabled');
 
       // Replace 'Place a CAPTCHA here for untrusted users' link with link to
       // edit CAPTCHA element for this webform.
@@ -60,7 +72,7 @@ function _captcha_webform_submission_form_after_build(array $form, FormStateInte
         $route_name = 'entity.webform_ui.element.edit_form';
         $route_parameters = ['webform' => $webform->id(), 'key' => $key];
         $route_options = ['query' => Drupal::destination()->getAsArray()];
-        $form['captcha']['add_captcha'] = [
+        $captcha['add_captcha'] = [
           '#type' => 'link',
           '#title' => t('Untrusted users will see a CAPTCHA element on this webform.'),
           '#url' => Url::fromRoute($route_name, $route_parameters, $route_options),
@@ -70,7 +82,7 @@ function _captcha_webform_submission_form_after_build(array $form, FormStateInte
         ];
       }
       else {
-        $form['captcha']['add_captcha'] = [
+        $captcha['add_captcha'] = [
           '#markup' => t('Untrusted users will see a CAPTCHA element on this webform.'),
           '#prefix' => '<em>',
           '#suffix' => '</em>',
@@ -86,7 +98,7 @@ function _captcha_webform_submission_form_after_build(array $form, FormStateInte
     $route_name = 'entity.webform_ui.element.add_form';
     $route_parameters = ['webform' => $webform->id(), 'type' => 'captcha'];
     $route_options = ['query' => Drupal::destination()->getAsArray()];
-    $form['captcha']['add_captcha'] = [
+    $captcha['add_captcha'] = [
       '#type' => 'link',
       '#title' => t('Add CAPTCHA element to this webform for untrusted users.'),
       '#url' => Url::fromRoute($route_name, $route_parameters, $route_options),
@@ -94,7 +106,7 @@ function _captcha_webform_submission_form_after_build(array $form, FormStateInte
     ];
   }
   else {
-    $form['captcha']['add_captcha'] = [
+    $captcha['add_captcha'] = [
       '#type' => 'webform_message',
       '#message_message' => t('CAPTCHA should be added as an element to this webform.'),
       '#message_type' => 'warning',

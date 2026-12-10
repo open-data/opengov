@@ -317,6 +317,7 @@ abstract class WebformExporterBase extends PluginBase implements WebformExporter
     $options += [
       'remove_path' => '',
       'close' => FALSE,
+      'is_file' => FALSE,
     ];
 
     if ($this->getArchiveType() === WebformExporterInterface::ARCHIVE_ZIP) {
@@ -339,29 +340,22 @@ abstract class WebformExporterBase extends PluginBase implements WebformExporter
   /* ************************************************************************ */
 
   /**
-   * Add file, directory, or content to Tar archive.
+   * Add a file, directory, or literal content to a Tar archive.
    *
    * @param string $path
-   *   System path or file content.
+   *   System path or literal content.
    * @param string $name
    *   Archive path or file name (applies to file content).
    * @param array $options
-   *   Zip file options.
+   *   Tar file options.
    */
   protected function addToTarArchive($path, $name, array $options = []) {
     if (!isset($this->archive)) {
       $this->archive = new \Archive_Tar($this->getArchiveFilePath(), 'gz');
     }
 
-    if (@file_exists($path)) {
-      if (is_dir($path)) {
-        // Add directory to Tar archive.
-        $this->archive->addModify((array) $path, $name, $options['remove_path']);
-      }
-      else {
-        // Add file to Tar archive.
-        $this->archive->addModify((array) $path, $name, $options['remove_path']);
-      }
+    if ($options['is_file']) {
+      $this->archive->addModify((array) $path, $name, $options['remove_path']);
     }
     else {
       // Add text to Tar archive.
@@ -376,10 +370,10 @@ abstract class WebformExporterBase extends PluginBase implements WebformExporter
   }
 
   /**
-   * Add file, directory, or content to ZIP file.
+   * Add a file, directory, or literal content to a ZIP file.
    *
    * @param string $path
-   *   System path or file content.
+   *   System path or literal content.
    * @param string $name
    *   Archive path or file name (applies to file content).
    * @param array $options
@@ -393,7 +387,7 @@ abstract class WebformExporterBase extends PluginBase implements WebformExporter
       $this->archive->open($archive_path, $flags);
     }
 
-    if (@file_exists($path)) {
+    if ($options['is_file']) {
       if (is_dir($path)) {
         // Add directory to ZIP file.
         $options += ['add_path' => $name . '/'];

@@ -35,6 +35,9 @@ class WebformSubmissionViewTest extends WebformBrowserTestBase {
 
     // Create filters.
     $this->createFilters();
+    \Drupal::configFactory()->getEditable('webform.settings')
+      ->set('text_format.allowed_formats', ['plain_text', 'full_html'])
+      ->save();
   }
 
   /**
@@ -45,6 +48,7 @@ class WebformSubmissionViewTest extends WebformBrowserTestBase {
 
     $admin_submission_user = $this->drupalCreateUser([
       'administer webform submission',
+      'access user profiles',
     ]);
 
     /* ********************************************************************** */
@@ -52,6 +56,7 @@ class WebformSubmissionViewTest extends WebformBrowserTestBase {
     $account = User::load(1);
 
     $webform_element = Webform::load('test_element');
+    $this->drupalLogin($this->rootUser);
     $sid = $this->postSubmission($webform_element);
     $submission = WebformSubmission::load($sid);
 

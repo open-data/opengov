@@ -2,8 +2,9 @@
 
 namespace Drupal\webform_attachment\Element;
 
+use Drupal\webform\Utility\WebformHostsHelper;
 use Drupal\webform\WebformSubmissionInterface;
-use GuzzleHttp\Exception\RequestException;
+use GuzzleHttp\Exception\GuzzleException;
 
 /**
  * Provides a 'webform_attachment_url' element.
@@ -11,6 +12,11 @@ use GuzzleHttp\Exception\RequestException;
  * @FormElement("webform_attachment_url")
  */
 class WebformAttachmentUrl extends WebformAttachmentBase {
+
+  /**
+   * The settings.php key containing allowed attachment URL hosts.
+   */
+  public const HOSTS_SETTING = 'webform_attachment_hosts';
 
   /**
    * {@inheritdoc}
@@ -25,6 +31,7 @@ class WebformAttachmentUrl extends WebformAttachmentBase {
    * {@inheritdoc}
    */
   public static function getFileContent(array $element, WebformSubmissionInterface $webform_submission) {
+    $content = '';
     try {
       $url = $element['#url'];
       // URL can contain tokens.
@@ -37,10 +44,23 @@ class WebformAttachmentUrl extends WebformAttachmentBase {
       if (str_starts_with($url, '/')) {
         $url = \Drupal::request()->getSchemeAndHttpHost() . $url;
       }
-      $content = (string) \Drupal::httpClient()->get($url)->getBody();
+
+      if (!WebformHostsHelper::isSettingHostsUrlAllowed(static::HOSTS_SETTING, $url)) {
+        return '';
+      }
+
+      $response = \Drupal::httpClient()->get($url, [
+        'allow_redirects' => FALSE,
+        'http_errors' => FALSE,
+      ]);
+      $status_code = $response->getStatusCode();
+      if ($status_code < 200 || $status_code >= 300) {
+        return '';
+      }
+      $content = (string) $response->getBody();
     }
-    catch (RequestException $exception) {
-      $content = '';
+    catch (GuzzleException $exception) {
+      return '';
     }
     return (!empty($element['#trim'])) ? trim($content) : $content;
   }

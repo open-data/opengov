@@ -91,6 +91,13 @@ class WebformElementHelperTest extends UnitTestCase {
       ['#subelement__tree' => TRUE, '#value' => 'text', '#subelement__element_validate' => 'some_function', '#subelement__weight' => 0],
       ['#subelement__tree' => '#subelement__tree', '#subelement__element_validate' => '#subelement__element_validate'],
     ];
+    foreach (['machine_name', 'propsAlter', 'slotsAlter', 'webform_plugin_id'] as $property) {
+      $key = "#$property";
+      $subelement_key = "#subelement__$property";
+      $tests[] = [[$key => 'untrusted', '#title' => 'Allowed'], [$key => $key]];
+      $tests[] = [[$subelement_key => 'untrusted', '#subelement__title' => 'Allowed'], [$subelement_key => $subelement_key]];
+      $tests[] = [['child' => [$key => 'untrusted', '#title' => 'Allowed']], [$key => $key]];
+    }
     return $tests;
   }
 
@@ -171,6 +178,13 @@ class WebformElementHelperTest extends UnitTestCase {
       ['#weight' => 1, '#subelement__weight' => 1],
       ['#subelement__weight' => 1],
     ];
+    foreach (['machine_name', 'propsAlter', 'slotsAlter', 'webform_plugin_id'] as $property) {
+      $key = "#$property";
+      $subelement_key = "#subelement__$property";
+      $tests[] = [[$key => 'untrusted', '#title' => 'Allowed'], ['#title' => 'Allowed']];
+      $tests[] = [[$subelement_key => 'untrusted', '#subelement__title' => 'Allowed'], ['#subelement__title' => 'Allowed']];
+      $tests[] = [['child' => [$key => 'untrusted', '#title' => 'Allowed']], ['child' => ['#title' => 'Allowed']]];
+    }
     return $tests;
   }
 

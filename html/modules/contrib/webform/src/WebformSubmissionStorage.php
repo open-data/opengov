@@ -154,7 +154,17 @@ class WebformSubmissionStorage extends SqlContentEntityStorage implements Webfor
    * {@inheritdoc}
    */
   public function checkFieldDefinitionAccess(WebformInterface $webform, array $definitions) {
-    if (!$webform->access('submission_update_any')) {
+    // All enabled token operations share the same token. Exporting it must not
+    // grant an operation the current user cannot already perform.
+    $can_access_token = $webform->access('submission_update_any');
+    if ($can_access_token && $webform->getSetting('token_view')) {
+      $can_access_token = $webform->access('submission_view_any');
+    }
+    if ($can_access_token && $webform->getSetting('token_delete')) {
+      $can_access_token = $webform->access('submission_delete_any')
+        || $this->currentUser->hasPermission('delete any webform submission');
+    }
+    if (!$can_access_token) {
       unset($definitions['token']);
     }
     return $definitions;
@@ -1509,6 +1519,11 @@ class WebformSubmissionStorage extends SqlContentEntityStorage implements Webfor
    * {@inheritdoc}
    */
   public function loadDraft(WebformInterface $webform, ?EntityInterface $source_entity = NULL, ?AccountInterface $account = NULL) {
+    // An unsaved source entity cannot have a saved draft.
+    if ($source_entity && $source_entity->isNew()) {
+      return NULL;
+    }
+
     $options = [
       'check_source_entity' => TRUE,
       'in_draft' => TRUE,

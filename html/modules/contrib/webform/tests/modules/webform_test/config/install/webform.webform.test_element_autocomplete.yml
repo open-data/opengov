@@ -27,6 +27,12 @@ elements: |
     '#autocomplete_items': country_names
     '#autocomplete_limit': 5
     '#autocomplete_match': 1
+  autocomplete_markup:
+    '#type': webform_autocomplete
+    '#title': 'autocomplete (markup option)'
+    '#autocomplete_items':
+      - 'Cherry <em>North</em> & South'
+    '#autocomplete_match': 1
   autocomplete_existing:
     '#type': webform_autocomplete
     '#title': 'autocomplete (existing)'
@@ -36,6 +42,7 @@ elements: |
     '#title': 'autocomplete (both)'
     '#autocomplete_items':
       - 'Example Item'
+      - 'Cherry <em>Configured</em> & South'
     '#autocomplete_existing': true
     '#autocomplete_limit': 5
     '#autocomplete_match': 1

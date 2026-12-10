@@ -28,7 +28,8 @@ interface WebformElementEntityReferenceInterface extends WebformElementInterface
    * @param \Drupal\webform\WebformSubmissionInterface $webform_submission
    *   A webform submission.
    * @param array $options
-   *   An array of options.
+   *   An array of options. Set webform_entity_reference_view to TRUE to
+   *   include entities the current account cannot view in a trusted context.
    *
    * @return \Drupal\Core\Entity\EntityInterface
    *   The referenced entity.
@@ -43,7 +44,8 @@ interface WebformElementEntityReferenceInterface extends WebformElementInterface
    * @param \Drupal\webform\WebformSubmissionInterface $webform_submission
    *   A webform submission.
    * @param array $options
-   *   An array of options.
+   *   An array of options. Set webform_entity_reference_view to TRUE to
+   *   include entities the current account cannot view in a trusted context.
    *
    * @return array
    *   An associative array containing entities keyed by entity_id.

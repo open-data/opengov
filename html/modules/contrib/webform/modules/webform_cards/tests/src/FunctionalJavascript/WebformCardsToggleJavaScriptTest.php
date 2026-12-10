@@ -63,6 +63,7 @@ class WebformCardsToggleJavaScriptTest extends WebformWebDriverTestBase {
     $this->assertElementNotVisible('#edit-submit');
     // Check that progress is visible.
     $this->assertElementVisible('.webform-progress');
+
   }
 
 }

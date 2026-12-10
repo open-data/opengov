@@ -1,0 +1,11 @@
+name: 'Webform Cards XSS test theme'
+type: theme
+description: 'Renders submit controls as buttons for card label security tests.'
+package: Testing
+base theme: stark
+core_version_requirement: ^10.3 || ^11
+
+# Information added by Drupal.org packaging script on 2026-12-09
+version: '6.3.2'
+project: 'webform'
+datestamp: 1796837465

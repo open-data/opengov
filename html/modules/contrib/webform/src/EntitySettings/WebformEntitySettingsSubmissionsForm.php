@@ -153,7 +153,7 @@ class WebformEntitySettingsSubmissionsForm extends WebformEntitySettingsBaseForm
     $form['submission_behaviors']['form_confidential'] = [
       '#type' => 'checkbox',
       '#title' => $this->t('Confidential submissions'),
-      '#description' => $this->t('Confidential submissions have no recorded IP address and must be submitted while logged out.'),
+      '#description' => $this->t('Confidential submissions have no recorded IP address and must be submitted while logged out. See also the "Create submissions" section under the "Access" tab.'),
       '#return_value' => TRUE,
       '#default_value' => $settings['form_confidential'],
       '#weight' => -100,

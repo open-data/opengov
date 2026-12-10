@@ -2,6 +2,7 @@
 
 namespace Drupal\webform\Plugin\WebformElement;
 
+use Drupal\Component\Serialization\Yaml;
 use Drupal\Core\Form\FormStateInterface;
 use Drupal\webform\Plugin\WebformElementBase;
 use Drupal\webform\Utility\WebformElementHelper;
@@ -196,6 +197,10 @@ class Table extends WebformElementBase {
       '#title' => $this->t('Header (YAML)'),
       '#type' => 'webform_codemirror',
       '#mode' => 'yaml',
+      // Header cells are render arrays and attributes, so only users who can
+      // edit the webform's source may change them. Without access, Form API
+      // keeps the stored header as the field's value.
+      '#access' => $this->currentUser->hasPermission('edit webform source'),
     ];
     $form['table']['empty'] = [
       '#type' => 'textfield',
@@ -207,6 +212,23 @@ class Table extends WebformElementBase {
     unset($form['form']['size_container']['rows']);
 
     return $form;
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  public function getConfigurationFormProperties(array &$form, FormStateInterface $form_state) {
+    $properties = parent::getConfigurationFormProperties($form, $form_state);
+    // Without 'edit webform source' the header field is not validated, so its
+    // value is the stored header encoded as YAML by the field's value
+    // callback. Decode it so the stored header is kept unchanged.
+    if (isset($properties['#header']) && is_string($properties['#header'])) {
+      $properties['#header'] = Yaml::decode($properties['#header']) ?: [];
+      if ($properties['#header'] === []) {
+        unset($properties['#header']);
+      }
+    }
+    return $properties;
   }
 
   /**

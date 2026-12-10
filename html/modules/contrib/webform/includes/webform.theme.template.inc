@@ -19,6 +19,7 @@ use Drupal\webform\Element\WebformHtmlEditor;
 use Drupal\webform\Utility\WebformDateHelper;
 use Drupal\webform\Utility\WebformDialogHelper;
 use Drupal\webform\Utility\WebformElementHelper;
+use Drupal\webform\Utility\WebformXss;
 use Drupal\webform\WebformMessageManagerInterface;
 use Drupal\webform\WebformSubmissionInterface;
 
@@ -332,9 +333,27 @@ function template_preprocess_webform_submission_information(array &$variables) {
     $variables['uri'] = Link::fromTextAndUrl($source_url->setAbsolute(FALSE)->toString(), $source_url);
   }
 
+  $request_token = \Drupal::request()->query->all()['token'] ?? NULL;
+  $has_token = is_string($request_token)
+    && hash_equals($webform_submission->getToken(), $request_token);
   $token_operations = ['view', 'update', 'delete'];
-  foreach ($token_operations as $token_operation) {
-    if ($webform->getSetting('token_' . $token_operation)) {
+  $enabled_token_operations = array_filter($token_operations, static function ($operation) use ($webform) {
+    return $webform->getSetting('token_' . $operation);
+  });
+
+  // All token URLs contain the same token, which grants every enabled operation.
+  $can_access_token = $has_token;
+  if (!$can_access_token) {
+    $can_access_token = TRUE;
+    foreach ($enabled_token_operations as $token_operation) {
+      if (!$webform_submission->access($token_operation)) {
+        $can_access_token = FALSE;
+        break;
+      }
+    }
+  }
+  if ($can_access_token) {
+    foreach ($enabled_token_operations as $token_operation) {
       $token_url = $webform_submission->getTokenUrl($token_operation);
       $variables['token_' . $token_operation] = Link::fromTextAndUrl($token_url->setAbsolute(FALSE)->toString(), $token_url);
     }
@@ -725,6 +744,11 @@ function template_preprocess_webform_section(array &$variables) {
   $variables['suffix'] = $element['#field_suffix'] ?? NULL;
   $variables['title_display'] = $element['#title_display'] ?? NULL;
   $variables['title_tag'] = $element['#title_tag'] ?? 'h2';
+  // Preview sections can bypass WebformSection::prepare().
+  if (!is_string($variables['title_tag'])
+    || !in_array(strtolower($variables['title_tag']), WebformXss::getAdminTagList(), TRUE)) {
+    $variables['title_tag'] = 'h2';
+  }
   $variables['title_attributes'] = $element['#title_attributes'] ?? [];
   $variables['description_display'] = $element['#description_display'] ?? 'before';
   $variables['children'] = $element['#children'];

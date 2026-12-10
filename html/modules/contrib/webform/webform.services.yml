@@ -64,6 +64,10 @@ services:
     class: Drupal\webform\WebformMessageManager
     arguments: ['@current_user', '@config.factory', '@entity_type.manager', '@logger.channel.webform', '@renderer', '@messenger', '@webform.request', '@webform.token_manager']
 
+  webform.path_alias_manager:
+    class: Drupal\webform\WebformPathAliasManager
+    arguments: ['@module_handler', '@config.factory', '@entity_type.manager', '@database', '@router.route_provider']
+
   webform.translation_manager:
     class: Drupal\webform\WebformTranslationManager
     arguments: ['@current_route_match', '@language_manager', '@config.factory', '@messenger', '@plugin.manager.webform.element']

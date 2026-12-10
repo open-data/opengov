@@ -88,6 +88,8 @@ class WebformSubmissionImportExportRemoteUrlTest extends WebformSubmissionImport
     // Check that global wildcards allow any CSV and managed-file URL host.
     $this->assertTrue($importer->isRemoteCsvUrlAllowed('https://example.com/example.csv'));
     $this->assertTrue($importer->isRemoteFileUrlAllowed('http://files.example.com/example.gif'));
+    $this->assertFalse($importer->isRemoteCsvUrlAllowed('ftp://example.com/example.csv'));
+    $this->assertFalse($importer->isRemoteFileUrlAllowed('https://user@files.example.com/example.gif'));
 
     $redirect_url = Url::fromRoute('webform_submission_export_import_test.redirect', [], ['absolute' => TRUE])->toString();
     $redirect_host = parse_url($redirect_url, PHP_URL_HOST);

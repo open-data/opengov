@@ -301,6 +301,7 @@ class WebformHtmlEditor extends FormElementBase implements TrustedCallbackInterf
       // Hide the format select widget if there is now only one available format
       // and it is the default value.
       if (count($element['format']['format']['#options']) <= 1
+        && isset($element['format']['format']['#default_value'])
         && isset($element['format']['format']['#options'][$element['format']['format']['#default_value']])) {
         $element['format']['format']['#access'] = FALSE;
       }

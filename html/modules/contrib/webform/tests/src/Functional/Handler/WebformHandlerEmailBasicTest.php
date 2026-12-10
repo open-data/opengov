@@ -147,6 +147,57 @@ Message:
 This has <not_removed> & "special" \'characters\'
 
 This has <not_removed> & "special" \'characters\'');
+
+    // Create an anonymous submission that references a staff member.
+    $this->drupalLogout();
+    $staff = $this->drupalCreateUser();
+    $staff->setEmail('staff@example.com');
+    $staff->save();
+
+    $webform = \Drupal::entityTypeManager()
+      ->getStorage('webform')
+      ->loadUnchanged('test_handler_email');
+    $webform->setElements([
+      'staff' => [
+        '#type' => 'webform_entity_select',
+        '#title' => 'Staff',
+        '#target_type' => 'user',
+      ],
+    ]);
+    $webform->getHandler('email')->setSettings([
+      'to_mail' => '[webform_submission:values:staff:entity:mail]',
+    ]);
+    $webform->save();
+
+    $submission = WebformSubmission::create([
+      'webform_id' => $webform->id(),
+      'uid' => 0,
+      'data' => ['staff' => $staff->id()],
+    ]);
+    $submission->save();
+
+    // Check that the email handler resolves the configured recipient.
+    $this->assertSame('staff@example.com', $this->getLastEmail()['to']);
+
+    // Check that regular tokens and an explicit FALSE hide the address.
+    $this->assertSame('', \Drupal::token()->replace(
+      '[webform_submission:values:staff:entity:mail]',
+      ['webform_submission' => $submission],
+    ));
+    $this->assertSame('', \Drupal::service('webform.token_manager')->replaceNoRenderContext(
+      '[webform_submission:values:staff:entity:mail]',
+      $submission,
+      [],
+      ['webform_entity_reference_view' => FALSE],
+    ));
+
+    // Check that TRUE allows trusted token replacement to bypass access.
+    $this->assertSame('staff@example.com', \Drupal::service('webform.token_manager')->replaceNoRenderContext(
+      '[webform_submission:values:staff:entity:mail]',
+      $submission,
+      [],
+      ['webform_entity_reference_view' => TRUE],
+    ));
   }
 
 }

@@ -149,14 +149,18 @@ class XMLConverter
         /** @var XMLDocument|DOMDocument $document */
         $document = self::newXmlDocument(XMLDocument::class);
         $document->appendChild($this->import($records, $document));
+        $document->formatOutput = $formatOutput;
+        if ($document instanceof DOMDocument) {
+            $document->encoding = strtoupper($encoding);
+        } else {
+            $document->charset = $encoding;
+        }
+
         if (null !== $filename) {
             HttpHeaders::forFileDownload($filename, 'application/xml; charset='.strtolower($encoding));
         }
 
-        $document->formatOutput = $formatOutput;
         if ($document instanceof DOMDocument) {
-            $document->encoding = strtoupper($encoding);
-
             return $document->save('php://output');
         }
 
@@ -199,7 +203,7 @@ class XMLConverter
      *
      * @return ($document is DOMDocument ? DOMElement : Element)
      */
-    protected function recordToElement(DOMDocument|XMLDocument $document, array $record, int $offset): DOMElement|Element
+    protected function recordToElement(DOMDocument|XMLDocument $document, array $record, int|string $offset): DOMElement|Element
     {
         $node = $document->createElement($this->record_name);
         false !== $node || throw new DOMException('The record could not be created.');

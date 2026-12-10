@@ -11,6 +11,7 @@ webform.admin:
     - core/drupal
     - webform/webform.form
     - webform/webform.filter
+    - webform/webform.xss
     - webform/webform.admin.dropbutton
 
 webform.filter:
@@ -114,6 +115,7 @@ webform.ajax:
     - core/once
     - core/tabbable
     - webform/webform.scroll
+    - webform/webform.xss
 
 # Announce.
 

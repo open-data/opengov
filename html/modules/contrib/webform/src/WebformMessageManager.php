@@ -396,7 +396,7 @@ class WebformMessageManager implements WebformMessageManagerInterface {
     // Replace arguments.
     if ($arguments) {
       $message = str_replace('href="#"', 'href=":href"', $message);
-      $message = new FormattableMarkup($message, $arguments);
+      $message = (string) new FormattableMarkup($message, $arguments);
     }
 
     return WebformHtmlEditor::checkMarkup($message);

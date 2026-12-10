@@ -3,6 +3,7 @@
 namespace Drupal\Tests\webform_share\Functional;
 
 use Drupal\Tests\webform\Functional\WebformBrowserTestBase;
+use Drupal\webform\Entity\Webform;
 use Drupal\webform_share\Element\WebformShareIframe;
 
 /**
@@ -43,6 +44,14 @@ class WebformShareVariantTest extends WebformBrowserTestBase {
     $config = \Drupal::configFactory()->getEditable('webform.settings');
     $config->set('settings.default_share', TRUE)->save();
 
+    $webform = Webform::load('test_variant_multiple');
+    $elements = $webform->getElementsDecoded();
+    $elements['ordinary'] = [
+      '#type' => 'textfield',
+      '#title' => 'Ordinary',
+    ];
+    $webform->setElements($elements)->save();
+
     /* ********************************************************************** */
 
     // Check default letter and number.
@@ -50,12 +59,13 @@ class WebformShareVariantTest extends WebformBrowserTestBase {
     $assert_session->responseContains('{X}');
     $assert_session->responseContains('{0}');
 
-    // Check variant letter [A] and number [1].
-    $this->drupalGet("/webform/test_variant_multiple/share/$library/$version", ['query' => ['_webform_variant' => ['letter' => 'a', 'number' => 1]]]);
+    // Check variants apply without populating an ordinary element.
+    $this->drupalGet("/webform/test_variant_multiple/share/$library/$version", ['query' => ['_webform_variant' => ['letter' => 'a', 'number' => 1, 'ordinary' => 'injected marker']]]);
     $assert_session->responseNotContains('{X}');
     $assert_session->responseNotContains('{0}');
     $assert_session->responseContains('[A]');
     $assert_session->responseContains('[1]');
+    $assert_session->fieldValueEquals('ordinary', '');
 
     // Check variant letter [A] and number [1].
     $this->drupalGet("/webform/test_variant_multiple/share/$library/$version", ['query' => ['letter' => 'a', 'number' => 1]]);

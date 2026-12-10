@@ -49,6 +49,7 @@ class WebformCardsUiJavaScriptTest extends WebformWebDriverTestBase {
     $this->drupalGet('/admin/structure/webform/manage/test_form_wizard_basic');
     $this->assertElementVisible('#webform-ui-add-page');
     $this->assertElementNotVisible('#webform-ui-add-card');
+
   }
 
 }

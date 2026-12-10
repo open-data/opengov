@@ -5,6 +5,7 @@ namespace Drupal\webform_cards\Plugin\WebformElement;
 use Drupal\Core\Form\FormStateInterface;
 use Drupal\webform\Plugin\WebformElement\ContainerBase;
 use Drupal\webform\WebformSubmissionInterface;
+use Drupal\webform\Utility\WebformXss;
 
 /**
  * Provides a 'card' element.
@@ -71,6 +72,12 @@ class WebformCard extends ContainerBase {
 
     if (empty($element['#title_tag'])) {
       $element['#title_tag'] = $this->getDefaultProperty('title_tag');
+    }
+
+    // The tag is interpolated into the card template as HTML markup.
+    if (!is_string($element['#title_tag'])
+      || !in_array(strtolower($element['#title_tag']), WebformXss::getAdminTagList())) {
+      $element['#title_tag'] = 'h2';
     }
   }
 

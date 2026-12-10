@@ -17,6 +17,7 @@ use Drupal\Core\Url;
 use Drupal\webform\Element\WebformMessage;
 use Drupal\webform\Utility\WebformDialogHelper;
 use Drupal\webform\Utility\WebformElementHelper;
+use Drupal\webform\Utility\WebformXss;
 use Drupal\webform\WebformInterface;
 use Drupal\webform\WebformSubmissionInterface;
 
@@ -408,6 +409,10 @@ function template_preprocess_webform_card(array &$variables) {
   $variables['suffix'] = $element['#field_suffix'] ?? NULL;
   $variables['title_display'] = $element['#title_display'] ?? NULL;
   $variables['title_tag'] = $element['#title_tag'] ?? 'h2';
+  if (!is_string($variables['title_tag'])
+    || !in_array(strtolower($variables['title_tag']), WebformXss::getAdminTagList(), TRUE)) {
+    $variables['title_tag'] = 'h2';
+  }
   $variables['title_attributes'] = $element['#title_attributes'] ?? [];
   $variables['children'] = $element['#children'];
 

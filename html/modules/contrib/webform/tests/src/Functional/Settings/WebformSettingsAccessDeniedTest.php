@@ -142,7 +142,7 @@ class WebformSettingsAccessDeniedTest extends WebformBrowserTestBase {
     // Create a webform submission.
     $this->drupalLogin($this->rootUser);
     $webform = Webform::load('test_form_access_denied');
-    $sid = $this->postSubmission($webform);
+    $sid = $this->postSubmission($webform, ['textfield' => 'PRIVATE-SUBMISSION-MARKER']);
     $this->drupalLogout();
 
     /* ********************************************************************** */
@@ -182,6 +182,20 @@ class WebformSettingsAccessDeniedTest extends WebformBrowserTestBase {
     $assert_session->responseContains('<h1>Webform submission: Access denied</h1>');
     $assert_session->responseContains('<div style="border: 1px solid red" class="webform-submission-access-denied">');
     $assert_session->responseContains('Please log in to access <b>Test: Webform: Access Denied: Submission #' . $sid . '</b>.');
+
+    // A submission from another webform must not be rendered in its access
+    // denied message, even when that message contains submission tokens.
+    $other_webform = Webform::create([
+      'id' => 'other_form',
+      'title' => 'Other form',
+      'elements' => "textfield:\n  '#type': textfield\n  '#title': 'textfield'",
+    ]);
+    $other_webform->setSetting('submission_access_denied_message', 'NOTE=[webform_submission:values:textfield]');
+    $other_webform->save();
+
+    $this->drupalGet("admin/structure/webform/manage/other_form/submission/$sid/access-denied");
+    $assert_session->statusCodeEquals(404);
+    $assert_session->responseNotContains('PRIVATE-SUBMISSION-MARKER');
   }
 
 }

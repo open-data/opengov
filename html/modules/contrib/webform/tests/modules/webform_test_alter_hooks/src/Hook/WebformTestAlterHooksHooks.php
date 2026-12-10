@@ -27,7 +27,7 @@ class WebformTestAlterHooksHooks {
    * Implements hook_form_webform_submission_form_alter().
    */
   #[Hook('form_webform_submission_form_alter')]
-  public function formWebformSubmissionFormAlter(array $form, FormStateInterface $form_state, $form_id) {
+  public function formWebformSubmissionFormAlter(array &$form, FormStateInterface $form_state, $form_id) {
     \Drupal::messenger()->addStatus(t("@hook: '@form_id' executed.", ['@hook' => 'hook_form_webform_submission_form_alter()', '@form_id' => $form_id]), TRUE);
   }
 
