@@ -3,7 +3,7 @@
         'name' => 'opengov/opengov-project',
         'pretty_version' => 'dev-master',
         'version' => 'dev-master',
-        'reference' => '83c78f61061446cfe36512ff9bd5f96da836753f',
+        'reference' => '11d68eda87297b81f76621c39fa9bed1fb10557b',
         'type' => 'project',
         'install_path' => __DIR__ . '/../../',
         'aliases' => array(),
@@ -1106,7 +1106,7 @@
         'opengov/opengov-project' => array(
             'pretty_version' => 'dev-master',
             'version' => 'dev-master',
-            'reference' => '83c78f61061446cfe36512ff9bd5f96da836753f',
+            'reference' => '11d68eda87297b81f76621c39fa9bed1fb10557b',
             'type' => 'project',
             'install_path' => __DIR__ . '/../../',
             'aliases' => array(),
