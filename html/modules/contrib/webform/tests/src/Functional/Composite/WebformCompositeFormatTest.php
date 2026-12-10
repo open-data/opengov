@@ -3,6 +3,7 @@
 namespace Drupal\Tests\webform\Functional\Composite;
 
 use Drupal\Component\Render\FormattableMarkup;
+use Drupal\Component\Serialization\Yaml;
 use Drupal\Tests\webform\Functional\WebformBrowserTestBase;
 use Drupal\webform\Entity\Webform;
 use Drupal\webform\Entity\WebformSubmission;
@@ -215,6 +216,87 @@ Afghanistan',
     foreach ($elements as $value) {
       $this->assertStringContainsString($value, $body, new FormattableMarkup('Found @value', ['@value' => $value]));
     }
+
+    /* ********************************************************************** */
+    /* Keep submission values as data in composite custom formats. */
+    /* ********************************************************************** */
+
+    $webform = Webform::create([
+      'id' => 'test_composite_format_token',
+      'title' => 'Test composite format token',
+      'elements' => Yaml::encode([
+        'source' => [
+          '#type' => 'textfield',
+          '#title' => 'Source',
+        ],
+        'control' => [
+          '#type' => 'textfield',
+          '#title' => 'Control',
+          '#format' => 'custom',
+          '#format_html' => 'TOP[webform_submission:values:source:raw]END',
+          '#default_value' => 'control',
+        ],
+        'composite' => [
+          '#type' => 'webform_custom_composite',
+          '#title' => 'Composite',
+          '#element' => [
+            'child' => [
+              '#type' => 'textfield',
+              '#title' => 'Child',
+              '#placeholder' => 'PLACE[webform_submission:values:source:raw]',
+              '#format' => 'custom',
+              '#format_html' => 'PRE[webform_submission:values:source:raw]POST',
+            ],
+          ],
+          '#default_value' => [
+            ['child' => 'composite value'],
+          ],
+        ],
+      ]),
+    ]);
+    $webform->save();
+
+    $value = '{{ 37 * 41 }}';
+    $sid = $this->postSubmission($webform, ['source' => $value]);
+
+    // Check that the anonymous submission was saved.
+    $this->assertGreaterThan(0, $sid);
+
+    // Both composite copies retain templates while replacing other properties.
+    $submission = WebformSubmission::load($sid);
+    $element = $webform->getElementsInitialized()['composite'];
+    $template = '[webform_submission:values:source:raw]';
+    $template_properties = [
+      '#template',
+      '#format_text',
+      '#format_items_html',
+      '#format_items_text',
+    ];
+    foreach (['#element', '#webform_composite_elements'] as $property) {
+      foreach ($template_properties as $template_property) {
+        $element[$property]['child'][$template_property] = $template;
+      }
+    }
+    $plugin = \Drupal::service('plugin.manager.webform.element')->getElementInstance($element);
+    $plugin->replaceTokens($element, $submission);
+
+    // Check that nested templates stay intact while other tokens are replaced.
+    foreach (['#element', '#webform_composite_elements'] as $property) {
+      $child = $element[$property]['child'];
+      $this->assertSame('PLACE' . $value, $child['#placeholder']);
+      $this->assertSame('PRE[webform_submission:values:source:raw]POST', $child['#format_html']);
+      foreach ($template_properties as $template_property) {
+        $this->assertSame($template, $child[$template_property]);
+      }
+    }
+
+    $this->drupalLogin($this->rootUser);
+    $this->drupalGet("/admin/structure/webform/manage/test_composite_format_token/submission/$sid");
+
+    // Check that submitted template syntax is displayed as data.
+    $this->assertSession()->responseContains('TOP' . $value . 'END');
+    $this->assertSession()->responseContains('PRE' . $value . 'POST');
+    $this->assertSession()->responseNotContains('PRE1517POST');
   }
 
   /**

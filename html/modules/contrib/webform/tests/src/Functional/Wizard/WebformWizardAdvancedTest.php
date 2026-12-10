@@ -282,6 +282,18 @@ class WebformWizardAdvancedTest extends WebformWizardTestBase {
     $assert_session->responseNotContains('{webform complete}');
     $this->drupalGet('/webform/test_form_wizard_advanced/confirmation');
     $assert_session->responseNotContains('class="webform-progress-bar"');
+
+    // Check that a wizard section title tag cannot add heading attributes.
+    $webform->setSetting('wizard_page_title_tag', 'h3');
+    $webform->save();
+    $this->drupalGet('/webform/test_form_wizard_advanced');
+    $assert_session->responseContains('<h3 class="webform-section-title">Your Information</h3>');
+
+    $webform->setSetting('wizard_page_title_tag', 'h2 data-wizard-title-marker=unsafe');
+    $webform->save();
+    $this->drupalGet('/webform/test_form_wizard_advanced');
+    $assert_session->responseNotContains('data-wizard-title-marker=unsafe');
+    $assert_session->responseContains('<h2 class="webform-section-title">Your Information</h2>');
   }
 
   /**

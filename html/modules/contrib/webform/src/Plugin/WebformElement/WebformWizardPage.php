@@ -6,6 +6,7 @@ use Drupal\Core\Form\FormStateInterface;
 use Drupal\webform\Entity\Webform;
 use Drupal\webform\Plugin\WebformElementWizardPageInterface;
 use Drupal\webform\Utility\WebformElementHelper;
+use Drupal\webform\Utility\WebformXss;
 use Drupal\webform\WebformSubmissionInterface;
 
 /**
@@ -165,6 +166,10 @@ class WebformWizardPage extends Details implements WebformElementWizardPageInter
     // @see \Drupal\webform\Plugin\WebformElement\WebformSection
     if ($page_type === 'webform_section') {
       $element['#title_tag'] = $webform->getSetting('wizard_page_title_tag');
+      if (!is_string($element['#title_tag'])
+        || !in_array(strtolower($element['#title_tag']), WebformXss::getAdminTagList(), TRUE)) {
+        $element['#title_tag'] = 'h2';
+      }
     }
 
     // Unset default details properties.

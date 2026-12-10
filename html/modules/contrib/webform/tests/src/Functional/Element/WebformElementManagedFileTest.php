@@ -195,6 +195,131 @@ class WebformElementManagedFileTest extends WebformElementManagedFileTestBase {
 
     // Check that the tampered temporary file is not displayed.
     $this->assertSession()->responseNotContains($tampered_file->getFilename());
+
+    // Create a submission with an existing file for the edit checks.
+    $submission_owner = $this->drupalCreateUser([
+      'edit own webform submission',
+    ]);
+    $this->drupalLogin($submission_owner);
+    $this->drupalGet('/webform/' . $webform->id());
+    $this->submitForm([
+      'files[managed_file_multiple][]' => \Drupal::service('file_system')->realpath($this->files[2]->uri),
+    ], 'Upload');
+    $this->submitForm([], 'Submit');
+    $submission = WebformSubmission::load($this->getLastSubmissionId($webform));
+    $existing_file = File::load($submission->getElementData('managed_file_multiple')[0]);
+
+    $tampered_file = File::create([
+      'uri' => $this->files[1]->uri,
+      'filename' => basename($this->files[1]->uri),
+      'uid' => 0,
+      'status' => 0,
+    ]);
+    $tampered_file->setTemporary();
+    $tampered_file->save();
+
+    // Check that the existing file is displayed on the edit form and retained
+    // after uploading another file.
+    $this->drupalGet('/webform/' . $webform->id() . '/submissions/' . $submission->id() . '/edit');
+    $this->assertSession()->responseContains($existing_file->getFilename());
+    $this->submitForm([
+      'files[managed_file_multiple][]' => \Drupal::service('file_system')->realpath($this->files[0]->uri),
+    ], 'Upload');
+    $this->assertSession()->responseContains($existing_file->getFilename());
+
+    // Check that saving the edit preserves the existing file ID.
+    $this->submitForm([], 'Save');
+    $submission = WebformSubmission::load($submission->id());
+    $this->assertContains((int) $existing_file->id(), array_map('intval', $submission->getElementData('managed_file_multiple')));
+
+    // Check that a foreign temporary file is rejected when it is submitted
+    // alongside the existing file during another upload.
+    $this->drupalGet('/webform/' . $webform->id() . '/submissions/' . $submission->id() . '/edit');
+    $this->getSession()
+      ->getPage()
+      ->find('css', 'input[name="managed_file_multiple[fids]"]')
+      ->setValue($existing_file->id() . ' ' . $tampered_file->id());
+    $this->submitForm([
+      'files[managed_file_multiple][]' => \Drupal::service('file_system')->realpath($this->files[0]->uri),
+    ], 'Upload');
+
+    // Check that the foreign file is not displayed and an error is shown.
+    $this->assertSession()->responseNotContains($tampered_file->getFilename());
+    $this->assertSession()->responseContains('The uploaded file is invalid.');
+
+    // Query parameters must not replace files already attached to an edit.
+    $webform->setSetting('form_prepopulate', TRUE);
+    $webform->save();
+    $foreign_file = $this->createPermanentManagedFile($this->files[1]->uri);
+    $fid = (int) $foreign_file->id();
+    $query = [
+      'managed_file_single' => $fid,
+      'managed_file_multiple' => [$fid],
+    ];
+    $edit_path = '/webform/' . $webform->id() . '/submissions/' . $submission->id() . '/edit';
+    $this->drupalGet($edit_path, ['query' => $query]);
+
+    $this->assertSession()->responseNotContains($foreign_file->getFilename());
+    $fids_selector = 'input[name="managed_file_multiple[fids]"]';
+    $fids = $this->getSession()->getPage()->find('css', $fids_selector);
+    $populated_fids = array_map('intval', explode(' ', $fids->getValue()));
+    $this->assertContains((int) $existing_file->id(), $populated_fids);
+
+    $this->submitForm([], 'Save');
+    \Drupal::entityTypeManager()->getStorage('webform_submission')->resetCache([$submission->id()]);
+    $submission = WebformSubmission::load($submission->id());
+    $this->assertEmpty($submission->getElementData('managed_file_single'));
+    $saved_fids = $submission->getElementData('managed_file_multiple');
+    $this->assertContains((int) $existing_file->id(), array_map('intval', $saved_fids));
+    $this->assertNotContains($fid, array_map('intval', $saved_fids));
+  }
+
+  /**
+   * Tests that restored drafts retain their managed files.
+   */
+  public function testDraftManagedFiles(): void {
+    $webform = $this->webform;
+    $webform->setSetting('draft', 'authenticated');
+    $webform->save();
+
+    $account = $this->drupalCreateUser();
+    $this->drupalLogin($account);
+    $path = '/webform/' . $webform->id();
+    $file_system = \Drupal::service('file_system');
+
+    $this->drupalGet($path);
+    $this->submitForm([
+      'files[managed_file_multiple][]' => $file_system->realpath($this->files[2]->uri),
+    ], 'Upload');
+    $this->submitForm([], 'Save Draft');
+    $sid = $this->getLastSubmissionId($webform);
+    $this->assertNotEmpty($sid);
+    $submission = WebformSubmission::load($sid);
+    $first_fid = (int) $submission->getElementData('managed_file_multiple')[0];
+
+    // A saved draft loads on the add form with a permanent file.
+    $this->drupalGet($path);
+    $this->assertSession()->responseContains(File::load($first_fid)->getFilename());
+    $this->submitForm([
+      'files[managed_file_multiple][]' => $file_system->realpath($this->files[3]->uri),
+    ], 'Upload');
+    $this->submitForm([], 'Save Draft');
+    $this->assertSession()->statusCodeEquals(200);
+    $this->assertSession()->responseNotContains('The uploaded file is invalid.');
+
+    \Drupal::entityTypeManager()->getStorage('webform_submission')->resetCache([$sid]);
+    $submission = WebformSubmission::load($sid);
+    $draft_fids = array_map('intval', $submission->getElementData('managed_file_multiple'));
+    $this->assertCount(2, $draft_fids);
+    $this->assertContains($first_fid, $draft_fids);
+
+    $this->drupalGet($path);
+    $this->submitForm([], 'Submit');
+    $this->assertSession()->responseNotContains('The uploaded file is invalid.');
+    \Drupal::entityTypeManager()->getStorage('webform_submission')->resetCache([$sid]);
+    $submission = WebformSubmission::load($sid);
+    $this->assertFalse($submission->isDraft());
+    $this->assertEqualsCanonicalizing($draft_fids, array_map('intval', $submission->getElementData('managed_file_multiple')));
   }
 
   /**
@@ -351,6 +476,8 @@ class WebformElementManagedFileTest extends WebformElementManagedFileTestBase {
     $submission = WebformSubmission::load($sid);
 
     $download_files = [
+      'application/hta' => $this->createSubmissionFile('test.hta', '<h1>Test</h1>', $submission),
+      'application/octet-stream' => $this->createSubmissionFile('test.unknown', '<h1>Test</h1>', $submission),
       'application/xhtml+xml' => $this->createSubmissionFile('test.xhtml', '<html><body>Test XHTML</body></html>', $submission),
       'application/rdf+xml' => $this->createSubmissionFile('test.rdf', '<rdf:RDF></rdf:RDF>', $submission),
       'application/atom' => $this->createSubmissionFile('test.atom', '<feed></feed>', $submission),

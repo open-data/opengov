@@ -118,6 +118,19 @@ class WebformVariantElementTest extends WebformBrowserTestBase {
     $assert_session->responseContains('Override');
     $assert_session->responseContains('This variant is currently in-use. The variant type cannot be changed.');
 
+    // Check that the warning remains next to the variant prepopulate checkbox.
+    $this->drupalLogin($this->rootUser);
+    $this->drupalGet('/admin/structure/webform/manage/test_variant_multiple/element/letter/edit');
+    $warning_xpath = '//fieldset[@id="edit-variant"]//div[contains(@class, "webform-message") and contains(., "URL parameters can prepopulate this element")]';
+    $warning = $this->getSession()->getPage()->find('xpath', $warning_xpath);
+    $this->assertNotNull($warning);
+    $this->assertStringContainsString('Element access rules do not protect its value when prepopulation is enabled.', $warning->getText());
+    $this->assertSame(
+      ['visible' => [':input[name="properties[prepopulate]"]' => ['checked' => TRUE]]],
+      json_decode($warning->getAttribute('data-drupal-states'), TRUE),
+    );
+    $this->assertNotNull($this->getSession()->getPage()->find('xpath', $warning_xpath . '/following::input[@name="properties[prepopulate]"]'));
+
     // Check that the letter element has 2 related variants.
     $webform = Webform::load('test_variant_multiple');
     $this->assertEquals(2, $webform->getVariants(NULL, NULL, 'letter')->count());

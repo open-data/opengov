@@ -97,15 +97,24 @@ class WebformResultsExportController extends ControllerBase implements Container
     }
     elseif ($query && empty($query['ajax_form']) && isset($query['download'])) {
       $default_options = $this->submissionExporter->getDefaultExportOptions();
+      // Convert comma-separated URL values for options that expect arrays.
       foreach ($query as $key => $value) {
         if (isset($default_options[$key]) && is_array($default_options[$key]) && is_string($value)) {
           $query[$key] = explode(',', $value);
         }
       }
       if (!empty($query['excluded_columns'])) {
+        // Excluded columns are keyed by their own column names.
         $query['excluded_columns'] = array_combine($query['excluded_columns'], $query['excluded_columns']);
       }
+      // Browser exports must check access, even if the URL requests otherwise.
+      // Drush sets its own options without passing through this controller.
+      $query['access_check'] = TRUE;
+      // This option can bypass referenced-entity view access during rendering.
+      unset($query['webform_entity_reference_view']);
+      // Keep normalized URL values and fill in any missing defaults.
       $export_options = $query + $default_options;
+
       $this->submissionExporter->setExporter($export_options);
       if ($this->submissionExporter->isBatch()) {
         static::batchSet($webform, $source_entity, $export_options);

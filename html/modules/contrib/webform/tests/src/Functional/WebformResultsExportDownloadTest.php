@@ -28,6 +28,57 @@ class WebformResultsExportDownloadTest extends WebformBrowserTestBase {
   protected static $testWebforms = ['test_exporter_archive'];
 
   /**
+   * Tests that a results viewer cannot download another user's export file.
+   */
+  public function testDownloadFileBelongsToCurrentUser(): void {
+    $assert_session = $this->assertSession();
+    $webform = Webform::load('test_exporter_archive');
+    $root_directory = \Drupal::service('file_system')->getTempDirectory() . '/webform-export-' . $this->randomMachineName();
+    $this->assertTrue(mkdir($root_directory));
+
+    $config = \Drupal::configFactory()->getEditable('webform.settings');
+    $original_directory = $config->get('export.temp_directory');
+    $config->set('export.temp_directory', $root_directory)->save();
+
+    $account_switcher = \Drupal::service('account_switcher');
+    $account_switcher->switchTo($this->rootUser);
+    try {
+      $export_directory = \Drupal::service('webform_submission.exporter')->getFileTempDirectory();
+    }
+    finally {
+      $account_switcher->switchBack();
+    }
+
+    $filename = $webform->id() . '.csv';
+    $file_path = $export_directory . '/' . $filename;
+    $file_contents = 'Owner-only export contents.';
+    $this->assertNotFalse(file_put_contents($file_path, $file_contents));
+
+    try {
+      $viewer = $this->drupalCreateUser(['view any webform submission']);
+      $this->drupalLogin($viewer);
+      $download_url = "/admin/structure/webform/manage/{$webform->id()}/results/download/file/$filename";
+      $this->drupalGet($download_url);
+      $assert_session->statusCodeEquals(200);
+      $assert_session->responseContains('No export file ready for download.');
+      $assert_session->responseNotContains($file_contents);
+      $this->assertFileExists($file_path);
+
+      $this->drupalLogin($this->rootUser);
+      $this->drupalGet($download_url);
+      $assert_session->statusCodeEquals(200);
+      $assert_session->responseContains($file_contents);
+    }
+    finally {
+      $config->set('export.temp_directory', $original_directory)->save();
+      @unlink($file_path);
+      @rmdir($export_directory);
+      @rmdir($root_directory . '/webform');
+      @rmdir($root_directory);
+    }
+  }
+
+  /**
    * Tests export file access, directory isolation, and filename validation.
    */
   public function testDownloadFileAccess(): void {
@@ -44,15 +95,23 @@ class WebformResultsExportDownloadTest extends WebformBrowserTestBase {
     $original_directory = $config->get('export.temp_directory');
     $config->set('export.temp_directory', $root_directory)->save();
 
-    /** @var \Drupal\webform\WebformSubmissionExporterInterface $submission_exporter */
-    $submission_exporter = \Drupal::service('webform_submission.exporter');
-    $submission_exporter->setWebform($webform);
-    $exporter = $submission_exporter->setExporter();
-    $export_directory = $submission_exporter->getFileTempDirectory();
+    $account = $this->drupalCreateUser(['access content']);
+    $account_switcher = \Drupal::service('account_switcher');
+    $account_switcher->switchTo($account);
+    try {
+      /** @var \Drupal\webform\WebformSubmissionExporterInterface $submission_exporter */
+      $submission_exporter = \Drupal::service('webform_submission.exporter');
+      $submission_exporter->setWebform($webform);
+      $exporter = $submission_exporter->setExporter();
+      $export_directory = $submission_exporter->getFileTempDirectory();
+      $this->assertSame($export_directory, $exporter->getFileTempDirectory());
+    }
+    finally {
+      $account_switcher->switchBack();
+    }
 
-    // Check that both exporters use the created Webform subdirectory.
-    $this->assertSame($root_directory . '/webform', $export_directory);
-    $this->assertSame($export_directory, $exporter->getFileTempDirectory());
+    // Check that exporters use the current user's Webform subdirectory.
+    $this->assertSame($root_directory . '/webform/' . $account->id(), $export_directory);
     $this->assertDirectoryExists($export_directory);
 
     // Check that files can be written inside and outside the export directory.
@@ -89,7 +148,6 @@ class WebformResultsExportDownloadTest extends WebformBrowserTestBase {
       ] + $access_rules_manager->getDefaultAccessRules();
       $webform->setAccessRules($access_rules)->save();
 
-      $account = $this->drupalCreateUser(['access content']);
       $this->drupalLogin($account);
       $this->drupalGet("/admin/structure/webform/manage/{$webform->id()}/results/download/file/$filename");
 
@@ -138,6 +196,7 @@ class WebformResultsExportDownloadTest extends WebformBrowserTestBase {
       @unlink($archive_file_path);
       @unlink($outside_file_path);
       @rmdir($export_directory);
+      @rmdir($root_directory . '/webform');
       @rmdir($root_directory);
     }
   }
@@ -150,6 +209,15 @@ class WebformResultsExportDownloadTest extends WebformBrowserTestBase {
 
     /** @var \Drupal\webform\WebformInterface $webform */
     $webform = Webform::load('test_exporter_archive');
+
+    // Attachment content that resembles a path must not be read as a file.
+    $source_path = \Drupal::service('file_system')->getTempDirectory()
+      . '/' . $this->randomMachineName() . '.txt';
+    $source_contents = 'Local file contents must not be exported.';
+    $this->assertNotFalse(file_put_contents($source_path, $source_contents));
+    $attachment_element = $webform->getElementDecoded('webform_attachment');
+    $attachment_element['#template'] = $source_path;
+    $webform->setElementProperties('webform_attachment', $attachment_element)->save();
 
     /** @var \Drupal\webform\WebformSubmissionExporterInterface $submission_exporter */
     $submission_exporter = \Drupal::service('webform_submission.exporter');
@@ -217,6 +285,28 @@ class WebformResultsExportDownloadTest extends WebformBrowserTestBase {
           $filename = File::load($fid)->getFilename();
           $this->assertArrayHasKey("submission-$serial/$filename", $files);
         }
+
+        if ($test['attachments']) {
+          $attachment_path = "submission-$serial/attachments/test_twig.xml";
+          $this->assertArrayHasKey($attachment_path, $files);
+          $this->assertArrayNotHasKey(
+            "submission-$serial/attachments/" . basename($source_path),
+            $files
+          );
+          $archive_path = $submission_exporter->getArchiveFilePath();
+          if ($test['archive_type'] === 'zip') {
+            $archive = new \ZipArchive();
+            $this->assertTrue($archive->open($archive_path));
+            $attachment_contents = $archive->getFromName($attachment_path);
+            $archive->close();
+          }
+          else {
+            $archive = new \Archive_Tar($archive_path, 'gz');
+            $attachment_contents = $archive->extractInString($attachment_path);
+          }
+          $this->assertSame($source_path, $attachment_contents);
+          $this->assertStringNotContainsString($source_contents, $attachment_contents);
+        }
       }
 
       /* Download YAML */
@@ -252,6 +342,7 @@ class WebformResultsExportDownloadTest extends WebformBrowserTestBase {
         }
       }
     }
+    @unlink($source_path);
   }
 
   /**

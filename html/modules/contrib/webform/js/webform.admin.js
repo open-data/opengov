@@ -61,7 +61,10 @@
           return true;
         }
 
-        window.location = $tr.attr('data-webform-href');
+        const url = $tr.attr('data-webform-href');
+        if (Drupal.webform.xss.isAllowedUrl(url)) {
+          window.location = url;
+        }
         return false;
       });
     }

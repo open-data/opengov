@@ -2,6 +2,7 @@
 
 namespace Drupal\Tests\webform_ui\Functional;
 
+use Behat\Mink\Driver\BrowserKitDriver;
 use Drupal\Core\Url;
 use Drupal\Tests\webform\Functional\WebformBrowserTestBase;
 use Drupal\webform\Entity\Webform;
@@ -348,6 +349,55 @@ class WebformUiElementTest extends WebformBrowserTestBase {
     $this->drupalGet('/admin/structure/webform/manage/' . $webform->id() . '/source');
     $assert_session->statusCodeEquals(200);
     $this->drupalLogout();
+
+    // Check that a builder cannot change custom attributes through the element
+    // editor while ordinary attribute edits preserve existing custom values.
+    $builder = $this->drupalCreateUser(['create webform', 'edit own webform']);
+    $owned_webform = Webform::create([
+      'id' => 'test_custom_attributes_access',
+      'title' => 'Custom attributes access',
+      'elements' => "name:\n  '#type': textfield\n  '#title': Name\n  '#attributes':\n    data-existing: retained\n",
+    ]);
+    $owned_webform->setOwner($builder);
+    $owned_webform->save();
+
+    $this->drupalLogin($builder);
+    $path = '/admin/structure/webform/manage/' . $owned_webform->id() . '/element/name/edit';
+    $this->drupalGet($path);
+    $assert_session->statusCodeEquals(200);
+    $assert_session->fieldNotExists('properties[attributes][attributes]');
+
+    $driver = $this->getSession()->getDriver();
+    $this->assertInstanceOf(BrowserKitDriver::class, $driver);
+    $client = $driver->getClient();
+    $form = $client->getCrawler()->filter('form')->form();
+    $values = $form->getPhpValues();
+    $values['properties']['attributes']['attributes'] = "onmouseover: 'webform-test-marker'";
+    $values['properties']['attributes']['style'] = 'color: blue';
+    $values['op'] = 'Save';
+    $client->request('POST', $this->getAbsoluteUrl($path), $values);
+
+    $this->drupalLogout();
+    $this->drupalGet('/webform/' . $owned_webform->id());
+    $assert_session->statusCodeEquals(200);
+    $assert_session->responseNotContains('onmouseover="webform-test-marker"');
+
+    \Drupal::entityTypeManager()->getStorage('webform')->resetCache();
+    $element = Webform::load($owned_webform->id())->getElementDecoded('name');
+    $this->assertSame('retained', $element['#attributes']['data-existing']);
+    $this->assertSame('color: blue', $element['#attributes']['style']);
+    $this->assertArrayNotHasKey('onmouseover', $element['#attributes']);
+
+    // Check that source editors can change custom attributes normally.
+    $this->drupalLogin($account);
+    $this->drupalGet($path);
+    $assert_session->fieldExists('properties[attributes][attributes]');
+    $this->submitForm([
+      'properties[attributes][attributes]' => "data-existing: retained\ndata-approved: approved",
+    ], 'Save');
+    \Drupal::entityTypeManager()->getStorage('webform')->resetCache();
+    $element = Webform::load($owned_webform->id())->getElementDecoded('name');
+    $this->assertSame('approved', $element['#attributes']['data-approved']);
   }
 
 }

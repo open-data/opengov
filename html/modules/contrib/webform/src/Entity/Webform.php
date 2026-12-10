@@ -9,7 +9,6 @@ use Drupal\Core\Cache\Cache;
 use Drupal\Core\Config\Entity\ConfigEntityBundleBase;
 use Drupal\Core\Config\Entity\ConfigEntityInterface;
 use Drupal\Core\Entity\EntityStorageInterface;
-use Drupal\Core\Language\LanguageInterface;
 use Drupal\Core\StringTranslation\StringTranslationTrait;
 use Drupal\user\Entity\User;
 use Drupal\user\UserInterface;
@@ -1209,9 +1208,13 @@ class Webform extends ConfigEntityBundleBase implements WebformInterface {
    */
   public function getSubmissionForm(array $values = [], $operation = 'add') {
     // Test a single webform variant which is set via
-    // ?_webform_handler[ELEMENT_KEY]={variant_id}.
+    // ?_webform_variant[ELEMENT_KEY]={variant_id}.
     $query = \Drupal::request()->query->all();
     $webform_variant = $query['_webform_variant'] ?? [];
+    // Ignore query values for elements that are not variants.
+    $webform_variant = is_array($webform_variant)
+      ? array_intersect_key($webform_variant, array_flip($this->getElementsVariant()))
+      : [];
     if ($webform_variant) {
       $is_add_operation = ($operation === 'add' && $this->access('update'));
       $is_test_operation = ($operation === 'test' && $this->access('test'));
@@ -2428,94 +2431,18 @@ class Webform extends ConfigEntityBundleBase implements WebformInterface {
    * {@inheritdoc}
    */
   public function updatePaths() {
-    // Path module must be enabled for URL aliases to be updated.
-    if (!\Drupal::moduleHandler()->moduleExists('path')) {
-      return;
-    }
-
-    // If 'Allow users to post submission from a dedicated URL' is disabled,
-    // delete all existing paths.
-    if (empty($this->hasPage())) {
-      $this->deletePaths();
-      return;
-    }
-
-    $page_submit_path = $this->getSetting('page_submit_path');
-    $default_page_base_path = \Drupal::config('webform.settings')->get('settings.default_page_base_path');
-
-    // Skip generating paths if submit path and base path are empty.
-    if (empty($page_submit_path) && empty($default_page_base_path)) {
-      return;
-    }
-
-    // Update webform base, confirmation, submissions and drafts paths.
-    $path_base_alias = ($page_submit_path ?: $default_page_base_path . '/' . str_replace('_', '-', $this->id()));
-    $path_suffixes = ['', '/confirmation', '/submissions', '/drafts'];
-    foreach ($path_suffixes as $path_suffix) {
-      $path_source = '/webform/' . $this->id() . $path_suffix;
-      $path_alias = $path_base_alias . $path_suffix;
-      if ($path_suffix === '/confirmation' && $this->getSetting('page_confirm_path')) {
-        $path_alias = $this->getSetting('page_confirm_path');
-      }
-      $this->updatePath($path_source, $path_alias, $this->langcode);
-      $this->updatePath($path_source, $path_alias, LanguageInterface::LANGCODE_NOT_SPECIFIED);
-    }
+    /** @var \Drupal\webform\WebformPathAliasManagerInterface $path_alias_manager */
+    $path_alias_manager = \Drupal::service('webform.path_alias_manager');
+    $path_alias_manager->updatePaths($this);
   }
 
   /**
    * {@inheritdoc}
    */
   public function deletePaths() {
-    // Path module must be enabled for URL aliases to be updated.
-    if (!\Drupal::moduleHandler()->moduleExists('path')) {
-      return;
-    }
-
-    $path_alias_storage = \Drupal::entityTypeManager()->getStorage('path_alias');
-    $query = $path_alias_storage->getQuery('OR')->accessCheck(TRUE);
-
-    // Delete webform base, confirmation, submissions and drafts paths.
-    $path_suffixes = ['', '/confirmation', '/submissions', '/drafts'];
-    foreach ($path_suffixes as $path_suffix) {
-      $query->condition('path', '/webform/' . $this->id() . $path_suffix);
-    }
-
-    if ($ids = $query->execute()) {
-      $path_alias_storage->delete($path_alias_storage->loadMultiple($ids));
-    }
-  }
-
-  /**
-   * Saves a path alias to the database.
-   *
-   * @param string $source
-   *   The internal system path.
-   * @param string $alias
-   *   The URL alias.
-   * @param string $langcode
-   *   (optional) The language code of the alias.
-   */
-  protected function updatePath($source, $alias, $langcode = LanguageInterface::LANGCODE_NOT_SPECIFIED) {
-    $path_alias_storage = \Drupal::entityTypeManager()->getStorage('path_alias');
-
-    // Check if the path alias is already setup.
-    $path_aliases = $path_alias_storage->loadByProperties(['path' => $source, 'langcode' => $langcode]);
-    if ($path_aliases) {
-      /** @var \Drupal\path_alias\PathAliasInterface $path_alias */
-      $path_alias = reset($path_aliases);
-      if ($path_alias->getAlias() === $alias) {
-        return;
-      }
-    }
-    else {
-      $path_alias = $path_alias_storage->create([
-        'path' => $source,
-        'langcode' => $langcode,
-      ]);
-    }
-
-    $path_alias->setAlias($alias);
-    $path_alias->save();
+    /** @var \Drupal\webform\WebformPathAliasManagerInterface $path_alias_manager */
+    $path_alias_manager = \Drupal::service('webform.path_alias_manager');
+    $path_alias_manager->deletePaths($this);
   }
 
   /**

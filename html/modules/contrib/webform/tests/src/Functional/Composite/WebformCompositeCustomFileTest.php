@@ -2,8 +2,8 @@
 
 namespace Drupal\Tests\webform\Functional\Composite;
 
-use Drupal\Tests\webform\Functional\Element\WebformElementManagedFileTestBase;
 use Drupal\file\Entity\File;
+use Drupal\Tests\webform\Functional\Element\WebformElementManagedFileTestBase;
 use Drupal\webform\Entity\Webform;
 use Drupal\webform\Entity\WebformSubmission;
 
@@ -89,6 +89,84 @@ class WebformCompositeCustomFileTest extends WebformElementManagedFileTestBase {
     // composite element.
     $this->submitForm([], 'webform_custom_composite_file_table_add');
     $assert_session->linkExists($file->getFileName());
+
+    // Add a second file, then reorder the rows. Each saved file must follow
+    // its row, even when its index changes.
+    $second_file = $this->files[1];
+    $edit_url = "/admin/structure/webform/manage/test_composite_custom_file/submission/$sid/edit";
+    $this->submitForm([
+      'webform_custom_composite_file[items][1][_item_][textfield]' => 'second',
+      'files[webform_custom_composite_file_items_1__item__managed_file]' =>
+        \Drupal::service('file_system')->realpath($second_file->uri),
+    ], 'webform_custom_composite_file_table_add');
+    $second_fid = $this->getLastFileId();
+    $assert_session->linkExists($second_file->filename);
+    $this->submitForm([], 'Save');
+    // The browser request updates the submission in a separate PHP process.
+    \Drupal::entityTypeManager()->getStorage('webform_submission')->resetCache([$sid]);
+    $webform_submission = WebformSubmission::load($sid);
+    $this->assertSame([(int) $fid, (int) $second_fid], array_map(
+      static fn ($row) => (int) $row['managed_file'],
+      $webform_submission->getElementData('webform_custom_composite_file')
+    ));
+    $this->drupalGet($edit_url);
+    $this->submitForm([
+      'webform_custom_composite_file[items][0][weight]' => 1,
+      'webform_custom_composite_file[items][1][weight]' => 0,
+    ], 'Save');
+    \Drupal::entityTypeManager()->getStorage('webform_submission')->resetCache([$sid]);
+    $webform_submission = WebformSubmission::load($sid);
+    $element_data = $webform_submission->getElementData('webform_custom_composite_file');
+    $this->assertSame([(int) $second_fid, (int) $fid], array_map(
+      static fn ($row) => (int) $row['managed_file'],
+      $element_data
+    ));
+    $this->drupalGet($edit_url);
+    $assert_session->linkExists($file->getFileName());
+    $assert_session->linkExists($second_file->filename);
+
+    // A file saved in another composite element cannot be reused here.
+    $foreign_file = File::create([
+      'uri' => $this->files[2]->uri,
+      'filename' => basename($this->files[2]->uri),
+      'uid' => 0,
+      'status' => 1,
+    ]);
+    $foreign_file->save();
+    $webform_submission->setElementData('webform_custom_composite_file_advanced', [
+      ['managed_file' => $foreign_file->id(), 'textfield' => 'other element'],
+    ]);
+    $webform_submission->save();
+    $this->drupalGet($edit_url);
+    $this->getSession()->getPage()->find('css',
+      'input[name="webform_custom_composite_file[items][0][_item_][managed_file][fids]"]'
+    )->setValue((string) $foreign_file->id());
+    $this->submitForm([], 'webform_custom_composite_file_table_add');
+    $assert_session->responseContains('The uploaded file is invalid.');
+
+    // Query text replaces the composite while query file IDs are discarded.
+    $webform->setSetting('form_prepopulate', TRUE);
+    $webform->save();
+    $this->drupalGet($edit_url, [
+      'query' => [
+        'webform_custom_composite_file' => [
+          ['managed_file' => $foreign_file->id(), 'textfield' => 'query text'],
+        ],
+      ],
+    ]);
+    $assert_session->linkNotExists($file->getFileName());
+    $assert_session->linkNotExists($second_file->filename);
+    $assert_session->fieldValueEquals(
+      'webform_custom_composite_file[items][0][_item_][textfield]',
+      'query text'
+    );
+
+    $this->submitForm([], 'Save');
+    \Drupal::entityTypeManager()->getStorage('webform_submission')->resetCache([$sid]);
+    $webform_submission = WebformSubmission::load($sid);
+    $saved_rows = $webform_submission->getElementData('webform_custom_composite_file');
+    $this->assertEmpty($saved_rows[0]['managed_file'] ?? NULL);
+    $this->assertSame('query text', $saved_rows[0]['textfield']);
   }
 
 }

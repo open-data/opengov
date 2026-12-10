@@ -72,11 +72,11 @@ class WebformTokenSubmissionValueTest extends WebformBrowserTestBase {
       'webform_submission:values:emails:2:html' => '<a href="mailto:three@example.com">three@example.com</a>',
       'webform_submission:values:emails:99:html' => '',
 
-      // Users.
-      'webform_submission:values:user' => 'admin (1)',
-      'webform_submission:values:users' => 'admin (1)',
-      'webform_submission:values:user:entity:mail' => 'admin@example.com',
-      'webform_submission:values:users:0:entity:account-name' => 'admin',
+      // User references are hidden when the current user cannot view them.
+      'webform_submission:values:user' => '',
+      'webform_submission:values:users' => '',
+      'webform_submission:values:user:entity:mail' => '',
+      'webform_submission:values:users:0:entity:account-name' => '',
       'webform_submission:values:users:99:entity:account-name' => '',
 
       // Current users.
@@ -172,12 +172,19 @@ last_name: Smith
     $assert_session->responseContains('<tr><th width="50%">webform_submission:values:fieldset:fieldset:html</th><td width="50%"><fieldset class="webform-container webform-container-type-fieldset js-form-item form-item js-form-wrapper form-wrapper" id="test_token_submission_value--fieldset">');
 
     // Check authenticated token handling.
-    $this->drupalLogin($this->rootUser);
+    $profile_viewer = $this->drupalCreateUser(['access user profiles'], 'profile_viewer');
+    $this->drupalLogin($profile_viewer);
     $this->postSubmission($webform);
     $tokens = [
       // Current users.
-      'current-user:display-name' => 'admin',
+      'current-user:display-name' => 'profile_viewer',
       'current-user:missing' => '',
+
+      // User references are visible to an account with access.
+      'webform_submission:values:user' => 'admin (1)',
+      'webform_submission:values:users' => 'admin (1)',
+      'webform_submission:values:user:entity:mail' => 'admin@example.com',
+      'webform_submission:values:users:0:entity:account-name' => 'admin',
     ];
     foreach ($tokens as $token => $value) {
       $assert_session->responseContains("<tr><th width=\"50%\">$token</th><td width=\"50%\">$value</td></tr>");

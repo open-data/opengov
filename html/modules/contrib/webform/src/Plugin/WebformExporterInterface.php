@@ -202,14 +202,15 @@ interface WebformExporterInterface extends PluginInspectionInterface, Configurab
   public function getArchiveType();
 
   /**
-   * Add file, directory, or content to exporter archive.
+   * Add a file, directory, or literal content to the exporter archive.
    *
    * @param string $path
-   *   System path or file content.
+   *   System path or literal file content.
    * @param string $name
    *   Archive path or file name (applies to file content).
    * @param array $options
-   *   Tar and zip options.
+   *   Tar and zip options. Set is_file to TRUE for a known file or directory
+   *   path; otherwise the input is added as literal content.
    */
   public function addToArchive($path, $name, array $options = []);
 

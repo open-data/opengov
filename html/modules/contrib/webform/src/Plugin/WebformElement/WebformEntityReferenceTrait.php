@@ -327,7 +327,14 @@ trait WebformEntityReferenceTrait {
       $entity_id = $value;
 
       $record = [];
-      if ($entity_id && ($entity = $entity_storage->load($entity_id))) {
+      $entity = $entity_id ? $entity_storage->load($entity_id) : NULL;
+      if ($entity && !empty($export_options['access_check'])) {
+        $entity = $this->entityRepository->getTranslationFromContext($entity);
+        if (!$entity->access('view')) {
+          return array_fill(0, count($entity_reference_items), '');
+        }
+      }
+      if ($entity) {
         foreach ($entity_reference_items as $column) {
           switch ($column) {
             case 'id':
@@ -369,6 +376,9 @@ trait WebformEntityReferenceTrait {
       return $record;
     }
     else {
+      // CLI exports explicitly disable access checking. Browser exports always
+      // check access, even if an option tries to bypass entity view access.
+      $export_options['webform_entity_reference_view'] = empty($export_options['access_check']);
       if ($entity_reference_items === ['id']) {
         $element['#format'] = 'raw';
       }
@@ -438,8 +448,14 @@ trait WebformEntityReferenceTrait {
     $target_type = $this->getTargetType($element);
     $entities = $this->entityTypeManager->getStorage($target_type)->loadMultiple($value);
     foreach ($entities as $entity_id => $entity) {
-      // Set the entity in the correct language for display.
-      $entities[$entity_id] = $this->entityRepository->getTranslationFromContext($entity);
+      // Check access to the translation used for display.
+      $entity = $this->entityRepository->getTranslationFromContext($entity);
+      if (empty($options['webform_entity_reference_view']) && !$entity->access('view')) {
+        unset($entities[$entity_id]);
+        continue;
+      }
+
+      $entities[$entity_id] = $entity;
     }
     return $entities;
   }

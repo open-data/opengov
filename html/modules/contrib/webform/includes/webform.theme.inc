@@ -171,7 +171,7 @@ function webform_preprocess_table(&$variables) {
       // Get language from edit link.
       $route_parameters = $row['cells'][1]['content']['#links']['edit']['url']->getRouteParameters();
       $langcode = $route_parameters['langcode'] ?? NULL;
-      $language = \Drupal::languageManager()->getLanguage($langcode);
+      $language = $langcode ? \Drupal::languageManager()->getLanguage($langcode) : NULL;
 
       // Convert the first cell in the row to a link.
       $row['cells'][0]['content'] = [

@@ -173,6 +173,9 @@ class WebformStatesServerTest extends WebformBrowserTestBase {
     /* ********************************************************************** */
 
     // Check required text_format.
+    \Drupal::configFactory()->getEditable('webform.settings')
+      ->set('text_format.allowed_formats', ['basic_html', 'full_html'])
+      ->save();
     $edit = [
       'text_format_trigger[format]' => 'full_html',
     ];

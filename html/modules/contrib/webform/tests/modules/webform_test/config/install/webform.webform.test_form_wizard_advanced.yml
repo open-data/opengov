@@ -40,6 +40,12 @@ elements: |
       '#options': sex
       '#required': true
       '#default_value': Male
+    names:
+      '#type': textfield
+      '#title': Names
+      '#multiple': true
+      '#default_value':
+        - Alice
   contact:
     '#title': 'Contact Information'
     '#type': webform_wizard_page
@@ -54,6 +60,23 @@ elements: |
       '#type': tel
       '#required': true
       '#default_value': 999-999-9999
+    contact_points:
+      '#type': webform_custom_composite
+      '#title': 'Contact points'
+      '#default_value':
+        - type: home
+          number: 212-555-0101
+      '#element':
+        type:
+          '#type': webform_select_other
+          '#title': Type
+          '#options':
+            home: Home
+            office: Office
+            mobile: Mobile
+        number:
+          '#type': tel
+          '#title': 'Phone number'
   feedback:
     '#title': 'Your Feedback'
     '#type': webform_wizard_page
@@ -62,6 +85,12 @@ elements: |
       '#type': textarea
       '#required': true
       '#default_value': 'Here is some feedback'
+    feedback_topics:
+      '#type': textfield
+      '#title': 'Feedback topics'
+      '#multiple': true
+      '#default_value':
+        - Design
 css: ''
 javascript: ''
 settings:

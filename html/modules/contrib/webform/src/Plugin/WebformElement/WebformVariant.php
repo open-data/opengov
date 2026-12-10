@@ -202,11 +202,14 @@ class WebformVariant extends WebformElementBase implements WebformElementDisplay
       '#options' => $this->getDisplayOnOptions(TRUE),
       '#required' => TRUE,
     ];
+    $form['variant']['prepopulate_message'] = $form['form']['prepopulate_message'];
     $form['variant']['prepopulate'] = $form['form']['prepopulate'];
     $form['variant']['prepopulate']['#title'] = $this->t('Prepopulate this variant');
     $form['variant']['prepopulate']['#description'] .= ' ' . $this->t('If checked, variants will be available using query string parameters.');
     unset(
+      $form['form']['prepopulate_message'],
       $form['form']['prepopulate'],
+      $form['variant']['prepopulate_message']['#weight'],
       $form['variant']['prepopulate']['#weight']
     );
     $form['variant']['randomize'] = [

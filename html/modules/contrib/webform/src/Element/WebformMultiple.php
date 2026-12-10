@@ -81,12 +81,9 @@ class WebformMultiple extends FormElementBase {
         return $element['#default_value'];
       }
     }
-    elseif (is_array($input) && isset($input['items'])) {
-      return static::convertValuesToItems($element, $input['items']);
-    }
-    else {
-      return [];
-    }
+    // Children must populate form state after their own access checks. Do not
+    // preload the parent's submitted array into their form-state paths.
+    return [];
   }
 
   /**
@@ -95,6 +92,10 @@ class WebformMultiple extends FormElementBase {
   public static function processWebformMultiple(&$element, FormStateInterface $form_state, &$complete_form) {
     // Set tree.
     $element['#tree'] = TRUE;
+
+    // Reconcile protected values before any caller's after-build callbacks.
+    $element += ['#after_build' => []];
+    array_unshift($element['#after_build'], [get_called_class(), 'storeRowDefaults']);
 
     // Remove 'for' from the element's label.
     $element['#label_attributes']['webform-remove-for-attribute'] = TRUE;
@@ -197,28 +198,26 @@ class WebformMultiple extends FormElementBase {
     $weight = 0;
     $rows = [];
 
-    if (!$form_state->isProcessingInput() && isset($element['#default_value']) && is_array($element['#default_value'])) {
-      $default_values = $element['#default_value'];
-    }
-    elseif ($form_state->isProcessingInput() && isset($element['#value']) && is_array($element['#value'])) {
-      $default_values = $element['#value'];
-    }
-    else {
-      $default_values = [];
-    }
-
-    // When adding/removing elements we don't need to set any default values.
-    $action_key = static::getStorageKey($element, 'action');
-    if ($form_state->get($action_key)) {
-      $form_state->set($action_key, FALSE);
-      $default_values = [];
-    }
-
-    foreach ($default_values as $key => $default_value) {
-      // If #key is defined make sure to set default value's key item.
-      if (!empty($element['#key']) && !isset($default_value[$element['#key']])) {
-        $default_value[$element['#key']] = $key;
+    // Defaults must come from server state, never the parent's raw input value.
+    // Row operations keep these defaults aligned with the submitted row order.
+    $defaults_key = static::getStorageKey($element, 'row_defaults');
+    $default_values = $form_state->get($defaults_key);
+    if ($default_values === NULL) {
+      $default_values = $element['#default_value'] ?? [];
+      $default_values = is_array($default_values) ? $default_values : [$default_values];
+      // Associative keys belong to the original defaults only. Stored rows are
+      // indexed by position and may include new rows with intentionally empty keys.
+      if (!empty($element['#key'])) {
+        foreach ($default_values as $key => &$default_value) {
+          if (!isset($default_value[$element['#key']])) {
+            $default_value[$element['#key']] = $key;
+          }
+        }
+        unset($default_value);
       }
+    }
+
+    foreach ($default_values as $default_value) {
       $rows[$row_index] = static::buildElementRow($table_id, $row_index, $element, $default_value, $weight++, $ajax_settings);
       $row_index++;
     }
@@ -243,6 +242,8 @@ class WebformMultiple extends FormElementBase {
     if ($rows) {
       $element['items'] += [
         '#type' => 'table',
+        // This table lays out child inputs; it must not accept their raw input.
+        '#input' => FALSE,
         '#header' => $header,
         '#attributes' => $element['#table_attributes'],
       ] + $rows;
@@ -613,32 +614,8 @@ class WebformMultiple extends FormElementBase {
         // @see \Drupal\webform\Element\WebformMultiple::convertValuesToItems
         if (static::isHidden($element['#element'][$child_key])) {
           $hidden_elements[$child_key] = $element['#element'][$child_key];
-          // ISSUE:
-          // All elements in _handle_ with #access: FALSE are losing
-          // their values.
-          //
-          // Moving these #access: FALSE and value elements outside of the
-          // table does not work. What is even move baffling is manually adding
-          // a 'value' element does work.
-          //
-          // $element['hidden'][$row_index][$child_key] = $element['#element'][$child_key];
-          // $element['hidden'][1000]['test'] = ['#type' => 'value', '#value' => 'test'];
-          //
-          // WORKAROUND:
-          // Convert element to rendered hidden element.
-          if (Element::isVisibleElement($element)) {
-            $hidden_elements[$child_key]['#type'] = 'hidden';
-            // Unset #access, #element_validate, and #pre_render.
-            // @see \Drupal\webform\Plugin\WebformElementBase::prepare()
-            // Unset #options to prevent An illegal choice has been detected.
-            // @see \Drupal\Core\Form\FormValidator::performRequiredValidation
-            unset(
-              $hidden_elements[$child_key]['#access'],
-              $hidden_elements[$child_key]['#element_validate'],
-              $hidden_elements[$child_key]['#pre_render'],
-              $hidden_elements[$child_key]['#options']
-            );
-          }
+          // Preserve access and value semantics. Row defaults are held in
+          // server-side form state instead of round-tripping through hidden input.
           static::setElementRowParentsRecursive($hidden_elements[$child_key], $child_key, $hidden_parents);
         }
         else {
@@ -824,14 +801,15 @@ class WebformMultiple extends FormElementBase {
     }
     $form_state->set($number_of_items_storage_key, $number_of_items + $more_items);
 
-    // Reset values.
-    $items = (!empty($element['items']['#value'])) ? array_values($element['items']['#value']) : [];
-    $element['items']['#value'] = $items;
-    $form_state->setValueForElement($element['items'], $items);
-    NestedArray::setValue($form_state->getUserInput(), $element['items']['#parents'], $items);
-
-    $action_key = static::getStorageKey($element, 'action');
-    $form_state->set($action_key, TRUE);
+    // Preserve the displayed order before appending new empty rows.
+    $rows = [];
+    foreach (static::getItemsForRebuild($element) as $key => $item) {
+      $rows[] = ['key' => $key, 'value' => $item];
+    }
+    for ($i = 0; $i < $more_items; $i++) {
+      $rows[] = ['key' => NULL, 'value' => []];
+    }
+    static::setItemsForRebuild($element, $rows, $form_state);
 
     // Rebuild the form.
     $form_state->setRebuild();
@@ -850,11 +828,11 @@ class WebformMultiple extends FormElementBase {
     $element = NestedArray::getValue($form, array_slice($button['#array_parents'], 0, -4));
 
     // Add item.
-    $values = [];
-    foreach ($element['items']['#value'] as $row_index => $value) {
-      $values[] = $value;
+    $rows = [];
+    foreach (static::getItemsForRebuild($element) as $row_index => $value) {
+      $rows[] = ['key' => $row_index, 'value' => $value];
       if ($row_index === $button['#row_index']) {
-        $values[] = [];
+        $rows[] = ['key' => NULL, 'value' => []];
       }
     }
 
@@ -863,12 +841,8 @@ class WebformMultiple extends FormElementBase {
     $number_of_items = $form_state->get($number_of_items_storage_key);
     $form_state->set($number_of_items_storage_key, $number_of_items + 1);
 
-    // Reset values.
-    $form_state->setValueForElement($element['items'], $values);
-    NestedArray::setValue($form_state->getUserInput(), $element['items']['#parents'], $values);
-
-    $action_key = static::getStorageKey($element, 'action');
-    $form_state->set($action_key, TRUE);
+    // Reindex input and trusted defaults together after the insertion.
+    static::setItemsForRebuild($element, $rows, $form_state);
 
     // Rebuild the form.
     $form_state->setRebuild();
@@ -885,11 +859,14 @@ class WebformMultiple extends FormElementBase {
   public static function removeItemSubmit(array &$form, FormStateInterface $form_state) {
     $button = $form_state->getTriggeringElement();
     $element = NestedArray::getValue($form, array_slice($button['#array_parents'], 0, -4));
-    $values = $element['items']['#value'];
+    $values = static::getItemsForRebuild($element);
 
     // Remove item.
     unset($values[$button['#row_index']]);
-    $values = array_values($values);
+    $rows = [];
+    foreach ($values as $key => $value) {
+      $rows[] = ['key' => $key, 'value' => $value];
+    }
 
     // Remove one item from the 'number of items'.
     $number_of_items_storage_key = static::getStorageKey($element, 'number_of_items');
@@ -899,12 +876,8 @@ class WebformMultiple extends FormElementBase {
       $form_state->set($number_of_items_storage_key, $number_of_items - 1);
     }
 
-    // Reset values.
-    $form_state->setValueForElement($element['items'], $values);
-    NestedArray::setValue($form_state->getUserInput(), $element['items']['#parents'], $values);
-
-    $action_key = static::getStorageKey($element, 'action');
-    $form_state->set($action_key, TRUE);
+    // Reindex input and trusted defaults together after the removal.
+    static::setItemsForRebuild($element, $rows, $form_state);
 
     // Rebuild the form.
     $form_state->setRebuild();
@@ -944,6 +917,9 @@ class WebformMultiple extends FormElementBase {
     if (!empty($values['items']) && ($number_of_items || $element['#cardinality'])) {
       $items = $values['items'];
 
+      // Restores submitted NULLs and omits generated fields from processed rows.
+      $items = static::reconcileItemsWithInput($element, $items, $form_state);
+
       // Validate unique keys.
       if ($error_message = static::validateUniqueKeys($element, $items)) {
         $form_state->setError($element, $error_message);
@@ -964,11 +940,137 @@ class WebformMultiple extends FormElementBase {
 
     $element['#value'] = $items;
     $form_state->setValueForElement($element, $items);
+    // Row defaults are needed for the rebuild following a row operation.
+    // Once the children have been validated, later wizard builds should use
+    // the current submitted values instead of that earlier snapshot.
+    $form_state->set(static::getStorageKey($element, 'row_defaults'), NULL);
   }
 
   /* ************************************************************************ */
   // Helper functions.
   /* ************************************************************************ */
+
+  /**
+   * Restores submitted NULLs and omits generated fields from processed rows.
+   *
+   * Core has already checked child access and run child value callbacks before
+   * this method is called. The submitted input is used only to distinguish an
+   * omitted control from an explicit default; its values are never copied into
+   * the result. Row defaults can also come from an add/remove rebuild, so use
+   * those before the element's original defaults.
+   */
+  protected static function reconcileItemsWithInput(array $element, array $items, FormStateInterface $form_state): array {
+    $submitted = NestedArray::getValue($form_state->getUserInput(), $element['items']['#parents']) ?? [];
+    $defaults = $form_state->get(static::getStorageKey($element, 'row_defaults'));
+    $defaults ??= array_values((array) ($element['#default_value'] ?? []));
+    foreach ($items as $delta => &$item) {
+      $input = $submitted[$delta] ?? [];
+      $input = is_array($input) ? $input : [];
+      $item = static::reconcileValuesWithInput($item, $input, (array) ($defaults[$delta] ?? []));
+      if (!isset($item['_item_']) || !is_array($item['_item_'])) {
+        continue;
+      }
+
+      $raw = $input['_item_'] ?? [];
+      $raw = is_array($raw) ? $raw : [];
+      $definitions = WebformElementHelper::getFlattened($element['items'][$delta]['_item_']);
+      $default = (array) ($defaults[$delta] ?? []);
+      // Some composite value callbacks add NULL keys for fields that were not
+      // rendered. Keep NULL for rendered controls, submitted fields, and server
+      // defaults; remove only placeholders with none of those sources.
+      foreach ($item['_item_'] as $key => $value) {
+        if ($value === NULL
+          && !array_key_exists($key, $raw)
+          && !array_key_exists($key, $default)
+          && !array_key_exists($key, $definitions)) {
+          unset($item['_item_'][$key]);
+        }
+      }
+    }
+    unset($item);
+
+    return $items;
+  }
+
+  /**
+   * Restores explicit NULL input without accepting unprocessed values.
+   *
+   * Form API inserts NULL for controls omitted by the browser. A composite
+   * parent can then replace that NULL with its own empty-string default before
+   * the child is processed. Restore the NULL only when the processed value is
+   * still empty and no server default exists. Iterate over processed keys so
+   * submitted keys without a processed child cannot enter the result.
+   */
+  protected static function reconcileValuesWithInput(array $values, array $input, array $defaults): array {
+    $resolved = [];
+    foreach ($values as $key => $value) {
+      if (is_array($value) && is_array($input[$key] ?? NULL)) {
+        $value = static::reconcileValuesWithInput($value, $input[$key], (array) ($defaults[$key] ?? []));
+      }
+      elseif (array_key_exists($key, $input)
+        && $input[$key] === NULL
+        && $value === ''
+        && !array_key_exists($key, $defaults)) {
+        $value = NULL;
+      }
+      $resolved[$key] = $value;
+    }
+    return $resolved;
+  }
+
+  /**
+   * Gets resolved rows in submitted weight order, preserving their original keys.
+   */
+  protected static function getItemsForRebuild(array $element): array {
+    $items = $element['items']['#value'] ?? [];
+    if ($element['#sorting']) {
+      uasort($items, ['Drupal\Component\Utility\SortArray', 'sortByWeightElement']);
+    }
+    return $items;
+  }
+
+  /**
+   * Reindexes submitted input and resolved defaults without mixing their types.
+   */
+  protected static function setItemsForRebuild(array &$element, array $rows, FormStateInterface $form_state): void {
+    $submitted = NestedArray::getValue($form_state->getUserInput(), $element['items']['#parents']) ?? [];
+    $input = [];
+    $items = [];
+    $defaults = [];
+    foreach ($rows as $index => $row) {
+      $key = $row['key'];
+      $item = $row['value'];
+      $raw = $key !== NULL ? ($submitted[$key] ?? []) : [];
+      if ($element['#sorting']) {
+        $item['weight'] = $index;
+        $raw['weight'] = $index;
+      }
+      $input[] = $raw;
+      $items[] = $item;
+      $defaults[] = static::convertValueToItem($item);
+    }
+    $form_state->set(static::getStorageKey($element, 'row_defaults'), $defaults);
+    $element['items']['#value'] = $items;
+    $form_state->setValueForElement($element['items'], $items);
+    NestedArray::setValue($form_state->getUserInput(), $element['items']['#parents'], $input);
+  }
+
+  /**
+   * Exposes resolved rows after core has processed the children.
+   */
+  public static function storeRowDefaults(array $element, FormStateInterface $form_state): array {
+    $rows = NestedArray::getValue($form_state->getValues(), $element['items']['#parents']) ?? [];
+    // The layout table has no input callback. Supply resolved values to the
+    // existing row-operation handlers only after its children were processed.
+    $element['items']['#value'] = $rows;
+    // Core checks the parent's required value before element validation. Expose
+    // resolved children here without replacing their nested form-state values.
+    // Element validation will recompute the final value after child validators.
+    // Keep row defaults only when an add/remove operation explicitly reindexes
+    // them; processed date arrays are not suitable defaults for a later page.
+    $element['#value'] = static::convertValuesToItems($element, $rows);
+    return $element;
+  }
 
   /**
    * Get unique key used to store the number of items for an element.

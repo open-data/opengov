@@ -76,6 +76,18 @@ elements: |
       - One
       - Two
       - Three
+  webform_multiple_required_parent:
+    '#type': webform_multiple
+    '#title': webform_multiple_required_parent
+    '#required': true
+    '#empty_items': 0
+    '#element':
+      '#type': textfield
+      '#title': textfield
+    '#default_value':
+      - One
+      - Two
+      - Three
   webform_multiple_email_five:
     '#type': webform_multiple
     '#title': webform_multiple_email_five

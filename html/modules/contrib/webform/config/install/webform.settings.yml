@@ -198,6 +198,8 @@ element:
   excluded_elements:
     password: password
     password_confirm: password_confirm
+text_format:
+  allowed_formats: []
 html_editor:
   disabled: false
   element_format: webform_default

@@ -985,19 +985,25 @@ class WebformElementBase extends PluginBase implements WebformElementInterface, 
    */
   public function replaceTokens(array &$element, ?EntityInterface $entity = NULL) {
     $bubbleable_metadata = new WebformBubbleableMetadata();
+    $ignored_keys = ['#template', '#format_html', '#format_text', '#format_items_html', '#format_items_text'];
 
     foreach ($element as $key => $value) {
+      // Submitted, draft, and prepopulated values are not configuration.
+      if (!empty($element['#webform_populated']) && in_array($key, ['#default_value', '#value'])) {
+        continue;
+      }
+
       // Only replace tokens in properties.
       if (Element::child($key)) {
         continue;
       }
 
       // Ignore tokens in #template and #format_* properties.
-      if (in_array($key, ['#template', '#format_html', '#format_text', '#format_items_html', '#format_items_text'])) {
+      if (in_array($key, $ignored_keys, TRUE)) {
         continue;
       }
 
-      $element[$key] = $this->tokenManager->replace($value, $entity, [], [], $bubbleable_metadata);
+      $element[$key] = $this->tokenManager->replace($value, $entity, [], ['ignored_keys' => $ignored_keys], $bubbleable_metadata);
     }
 
     // Append metadata to the element's #cache property.
@@ -2664,6 +2670,18 @@ class WebformElementBase extends PluginBase implements WebformElementInterface, 
       '#description' => $this->t('Make this element non-editable with the user entered (e.g. via developer tools) value <strong>submitted</strong>. Useful for displaying default value. Changeable via JavaScript.'),
       '#return_value' => TRUE,
       '#weight' => 50,
+    ];
+    $form['form']['prepopulate_message'] = [
+      '#type' => 'webform_message',
+      '#message_type' => 'warning',
+      '#message_message' => $this->t('URL parameters can prepopulate this element even when it is hidden from or inaccessible to the submitter. Element access rules do not protect its value when prepopulation is enabled.'),
+      '#access' => $this->hasProperty('prepopulate'),
+      '#weight' => 50,
+      '#states' => [
+        'visible' => [
+          ':input[name="properties[prepopulate]"]' => ['checked' => TRUE],
+        ],
+      ],
     ];
     $form['form']['prepopulate'] = [
       '#type' => 'checkbox',

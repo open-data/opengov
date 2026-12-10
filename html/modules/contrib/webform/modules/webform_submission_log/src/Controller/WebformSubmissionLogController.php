@@ -84,6 +84,9 @@ class WebformSubmissionLogController extends ControllerBase {
     if (empty($source_entity) && !empty($webform_submission)) {
       $source_entity = $webform_submission->getSourceEntity();
     }
+    if (empty($source_entity) && empty($webform_submission)) {
+      $source_entity = $this->requestHandler->getCurrentSourceEntity(['webform', 'webform_submission']);
+    }
     $webform_entity = $webform_submission ?: $webform;
 
     // Header.
