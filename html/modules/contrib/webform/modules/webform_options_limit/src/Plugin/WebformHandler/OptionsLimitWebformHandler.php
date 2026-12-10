@@ -3,6 +3,7 @@
 namespace Drupal\webform_options_limit\Plugin\WebformHandler;
 
 use Drupal\Component\Render\FormattableMarkup;
+use Drupal\Component\Utility\Xss;
 use Drupal\Core\Cache\Cache;
 use Drupal\Core\Entity\EntityInterface;
 use Drupal\Core\Form\FormStateInterface;
@@ -558,7 +559,7 @@ class OptionsLimitWebformHandler extends WebformHandlerBase implements WebformOp
     $element['#description'] = [
       '#type' => 'webform_message',
       '#message_type' => 'warning',
-      '#message_message' => new FormattableMarkup($this->configuration['limit_reached_message'], $args),
+      '#message_message' => (string) new FormattableMarkup($this->configuration['limit_reached_message'], $args),
     ];
   }
 
@@ -1386,7 +1387,7 @@ class OptionsLimitWebformHandler extends WebformHandlerBase implements WebformOp
       return '';
     }
 
-    return new FormattableMarkup($message, [
+    return new FormattableMarkup(Xss::filterAdmin($message), [
       '@name' => $this->getElementLabel(),
       '@label' => $limit['label'],
       '@limit' => $limit['limit'] ?? '',

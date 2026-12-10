@@ -608,6 +608,11 @@ class WebformHooks {
     return [
       'create' => [
         'title' => $this->t('Create submissions'),
+        'description' => [
+          '#type' => 'webform_message',
+          '#message_type' => 'info',
+          '#message_message' => $this->t('Access is also influenced by the "Confidential submissions" checkbox under the "Submissions" tab.'),
+        ],
         'roles' => [
           'anonymous',
           'authenticated',

@@ -3,6 +3,7 @@
 namespace Drupal\webform_node\Access;
 
 use Drupal\Core\Access\AccessResult;
+use Drupal\Core\Access\AccessResultInterface;
 use Drupal\Core\Session\AccountInterface;
 use Drupal\node\NodeInterface;
 use Drupal\webform\Access\WebformEntityAccess;
@@ -102,6 +103,41 @@ class WebformNodeAccess {
   }
 
   /**
+   * Check whether the user can access a node's webform submission log.
+   *
+   * @param string $operation
+   *   Operation being performed.
+   * @param string $entity_access
+   *   Entity access rule that needs to be checked.
+   * @param \Drupal\node\NodeInterface $node
+   *   A node.
+   * @param \Drupal\webform\WebformSubmissionInterface $webform_submission
+   *   A webform submission.
+   * @param \Drupal\Core\Session\AccountInterface $account
+   *   Run access checks for this account.
+   *
+   * @return \Drupal\Core\Access\AccessResultInterface
+   *   The access result.
+   */
+  public static function checkWebformSubmissionLogAccess(string $operation, string $entity_access, NodeInterface $node, WebformSubmissionInterface $webform_submission, AccountInterface $account): AccessResultInterface {
+    /** @var \Drupal\webform\WebformEntityReferenceManagerInterface $entity_reference_manager */
+    $entity_reference_manager = \Drupal::service('webform.entity_reference_manager');
+    $webforms = $entity_reference_manager->getWebforms($node);
+    $source_entity = $webform_submission->getSourceEntity();
+    $webform = $webform_submission->getWebform();
+    if (!$source_entity instanceof NodeInterface || !$webform || !isset($webforms[$webform->id()])) {
+      return AccessResult::forbidden()->addCacheableDependency($webform_submission);
+    }
+
+    $access_result = static::checkWebformSubmissionAccess($operation, $entity_access, $node, $webform_submission, $account);
+    if (!$access_result->isAllowed()) {
+      return $access_result;
+    }
+
+    return $access_result->andIf(WebformEntityAccess::checkLogAccess($webform, $node));
+  }
+
+  /**
    * Check whether the user can access a node's webform.
    *
    * @param string $operation
@@ -190,9 +226,14 @@ class WebformNodeAccess {
     // Check that the webform submission was created via the webform node.
     if ($webform_submission) {
       $source_node = $webform_submission->getSourceEntity();
-      if (!$source_node || $source_node->id() !== $node->id()) {
+      $submission_webform = $webform_submission->getWebform();
+      $webforms = $entity_reference_manager->getWebforms($node);
+      if (!$source_node instanceof NodeInterface ||
+        $source_node->id() !== $node->id() ||
+        !isset($webforms[$submission_webform->id()])) {
         return AccessResult::forbidden();
       }
+      $webform = $submission_webform;
     }
 
     // Determine if this is a group node.

@@ -1,4 +1,9 @@
 services:
+  webform_submission_export_import.exporter_manager:
+    class: Drupal\webform_submission_export_import\Plugin\WebformExporterManagerDecorator
+    decorates: plugin.manager.webform.exporter
+    arguments: ['@webform_submission_export_import.exporter_manager.inner', '@current_user']
+
   webform_submission_export_import.importer:
     class: Drupal\webform_submission_export_import\WebformSubmissionExportImportImporter
     arguments: ['@config.factory', '@logger.factory', '@entity_type.manager', '@plugin.manager.webform.element', '@file_system']

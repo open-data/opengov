@@ -4,6 +4,7 @@ namespace Drupal\Tests\webform_node\Functional\Access;
 
 use Drupal\Tests\webform_node\Functional\WebformNodeBrowserTestBase;
 use Drupal\webform\Entity\Webform;
+use Drupal\webform\Entity\WebformSubmission;
 
 /**
  * Tests for webform node access permissions.
@@ -258,6 +259,34 @@ class WebformNodeAccessPermissionsTest extends WebformNodeBrowserTestBase {
     // Check webform submission delete allowed.
     $this->drupalGet("node/{$contact_nid}/webform/submissions/{$contact_sid_1}/delete");
     $assert_session->statusCodeEquals(200);
+
+    // Check that node permissions only apply to submissions from the node's
+    // attached webform and source entity.
+    $other_source_submission = WebformSubmission::create([
+      'webform_id' => 'contact',
+      'entity_type' => 'user',
+      'entity_id' => $contact_nid,
+      'data' => ['subject' => 'Other source', 'message' => 'Private'],
+    ]);
+    $other_source_submission->save();
+
+    $other_webform_submission = WebformSubmission::create([
+      'webform_id' => 'test_form_wizard_basic',
+      'entity_type' => 'node',
+      'entity_id' => $contact_nid,
+      'data' => ['name' => 'Private'],
+    ]);
+    $other_webform_submission->save();
+
+    foreach ([$submission_own_node_account, $submission_any_node_account] as $node_account) {
+      $this->drupalLogin($node_account);
+      foreach ([$other_source_submission, $other_webform_submission] as $submission) {
+        foreach (['', '/edit', '/delete'] as $suffix) {
+          $this->drupalGet("node/{$contact_nid}/webform/submission/{$submission->id()}{$suffix}");
+          $assert_session->statusCodeEquals(403);
+        }
+      }
+    }
 
     /* ********************************************************************** */
     // Wizard edit/all access.

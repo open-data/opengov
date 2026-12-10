@@ -8,6 +8,7 @@ use Drupal\Core\Form\FormStateInterface;
 use Drupal\Core\Render\Element\FormElementBase;
 use Drupal\webform\Plugin\WebformElement\WebformCompositeBase as WebformCompositeBaseElement;
 use Drupal\webform\Utility\WebformArrayHelper;
+use Drupal\webform\Utility\WebformElementHelper;
 use Drupal\webform\Utility\WebformYaml;
 
 /**
@@ -178,12 +179,6 @@ class WebformElementComposite extends FormElementBase {
             ],
             '#error_no_message' => TRUE,
           ],
-          // ISSUE:
-          // Set #access: FALSE is losing the custom properties.
-          //
-          // WORKAROUND:
-          // Use 'hidden' element.
-          // @see \Drupal\webform\Element\WebformMultiple::buildElementRow
           'custom' => $edit_source ? [
             '#type' => 'webform_codemirror',
             '#mode' => 'yaml',
@@ -194,7 +189,8 @@ class WebformElementComposite extends FormElementBase {
             '#placeholder' => t('Enter custom properties…'),
             '#error_no_message' => TRUE,
           ] : [
-            '#type' => 'hidden',
+            '#type' => 'value',
+            '#access' => FALSE,
           ],
           // Note: Setting #return_value: TRUE is not returning any value.
           'required' => [
@@ -271,6 +267,8 @@ class WebformElementComposite extends FormElementBase {
   public static function validateWebformElementComposite(&$element, FormStateInterface $form_state, &$complete_form) {
     /** @var \Drupal\webform\Plugin\WebformElementManagerInterface $element_manager */
     $element_manager = \Drupal::service('plugin.manager.webform.element');
+    $edit_source = \Drupal::currentUser()->hasPermission('edit webform source');
+    $original_elements = $element['#default_value'] ?? [];
     $elements_value = NestedArray::getValue($form_state->getValues(), $element['elements']['#parents']);
 
     // Check for duplicate keys.
@@ -318,7 +316,29 @@ class WebformElementComposite extends FormElementBase {
         }
       }
 
-      if (isset($element_value['custom'])) {
+      if (!$edit_source) {
+        // Retain existing custom properties from server configuration only.
+        // A posted value is never authority to edit source-level properties.
+        // The parent's value callback returns the raw posted row, so keep only
+        // the properties this form offers to users without source access.
+        $element_value = array_intersect_key($element_value, static::$supportedProperties);
+        $original = $original_elements[$key] ?? [];
+        if (!$original) {
+          foreach ($original_elements as $original_key => $original_element) {
+            if (($original_element['key'] ?? $original_key) === $key) {
+              $original = $original_element;
+              break;
+            }
+          }
+        }
+        $original = WebformArrayHelper::removePrefix($original);
+        if (!empty($original['custom'])) {
+          $original += Yaml::decode($original['custom']) ?: [];
+          unset($original['custom']);
+        }
+        $element_value += array_diff_key($original, static::$supportedProperties);
+      }
+      elseif (isset($element_value['custom'])) {
         if ($element_value['custom']) {
           $custom = Yaml::decode($element_value['custom']);
           if ($custom && is_array($custom)) {
@@ -333,6 +353,15 @@ class WebformElementComposite extends FormElementBase {
 
     foreach ($elements as $composite_element_key => $composite_element) {
       if (!isset($composite_element['#type'])) {
+        continue;
+      }
+
+      // Custom properties may come from a hidden field, so validate them
+      // after decoding instead of trusting the element editor's form input.
+      if ($ignored_properties = WebformElementHelper::getIgnoredProperties($composite_element)) {
+        $form_state->setError($element, t('Element contains ignored/unsupported properties: @properties', [
+          '@properties' => WebformArrayHelper::toString($ignored_properties),
+        ]));
         continue;
       }
 

@@ -28,8 +28,7 @@ class WebformSourceEntityAccess {
     $entity_reference_manager = \Drupal::service('webform.entity_reference_manager');
 
     $access = $entity->access('update', $account, TRUE);
-    $access->andIf(AccessResult::allowedIf($entity_reference_manager->getWebform($entity) instanceof WebformInterface));
-    return $access;
+    return $access->andIf(AccessResult::allowedIf($entity_reference_manager->getWebform($entity) instanceof WebformInterface));
   }
 
 }

@@ -2,6 +2,7 @@
 
 namespace Drupal\webform\Controller;
 
+use Drupal\Component\Utility\Html;
 use Drupal\Core\Ajax\AjaxResponse;
 use Drupal\Core\Controller\ControllerBase;
 use Drupal\Core\Database\Database;
@@ -109,6 +110,10 @@ class WebformElementController extends ControllerBase {
       });
       $matches = array_values($matches);
       $matches = array_slice($matches, 0, $element['#autocomplete_limit']);
+      foreach ($matches as &$match) {
+        $match['label'] = Html::escape($match['label']);
+      }
+      unset($match);
     }
 
     return new JsonResponse($matches);

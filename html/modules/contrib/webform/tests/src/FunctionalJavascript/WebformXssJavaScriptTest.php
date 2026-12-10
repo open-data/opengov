@@ -19,9 +19,9 @@ class WebformXssJavaScriptTest extends WebformWebDriverTestBase {
   ];
 
   /**
-   * Tests filtering HTML to editor-supported markup.
+   * Tests HTML filtering and safe browser navigation.
    */
-  public function testFilter(): void {
+  public function testFilterAndNavigation(): void {
     $this->drupalGet('/webform/test_element_description');
     $this->assertSession()->waitForElement('css', '.js-webform-tooltip-element');
 
@@ -47,6 +47,59 @@ class WebformXssJavaScriptTest extends WebformWebDriverTestBase {
       ->set('element.allowed_tags', 'admin')
       ->save();
     $this->assertEquals('<span>Text</span>Emphasis<a href="https://www.drupal.org">Drupal</a>', $filtered_markup);
+
+    // Check URL validation used by browser navigation.
+    $this->assertTrue((bool) $this->getSession()->evaluateScript(
+      "Drupal.webform.xss.isAllowedUrl('/webform/test_element_description')"
+    ));
+    $this->assertFalse((bool) $this->getSession()->evaluateScript(
+      "Drupal.webform.xss.isAllowedUrl('javascript:void(0)')"
+    ));
+    $this->assertFalse((bool) $this->getSession()->evaluateScript(
+      "Drupal.webform.xss.isAllowedUrl(' //example.invalid/elsewhere')"
+    ));
+    $this->assertFalse((bool) $this->getSession()->evaluateScript(
+      "Drupal.webform.xss.isAllowedUrl('mailto:person@example.invalid')"
+    ));
+    $this->assertTrue((bool) $this->getSession()->evaluateScript(
+      "Drupal.webform.xss.isAllowedUrl('mailto:person@example.invalid', ['', 'http:', 'https:', 'mailto:', 'tel:'], false)"
+    ));
+
+    // Check navigation from an administration table row.
+    $this->drupalLogin($this->drupalCreateUser(['administer webform']));
+    $this->drupalGet('/admin/structure/webform');
+
+    // Use a local table so the click behavior can be tested with safe values.
+    $this->getSession()->executeScript(<<<'JS'
+const table = document.createElement('table');
+table.className = 'webform-results-table';
+table.innerHTML = '<tbody><tr data-webform-href="javascript:void(window.webformRowExecuted=true)"><td>Open</td></tr></tbody>';
+document.body.appendChild(table);
+Drupal.behaviors.webformTableRowHref.attach(document);
+window.webformRowExecuted = false;
+table.querySelector('td').click();
+JS
+    );
+    $this->assertFalse((bool) $this->getSession()->evaluateScript(
+      'window.webformRowExecuted === true'
+    ));
+
+    $this->getSession()->executeScript(<<<'JS'
+const row = document.querySelector('.webform-results-table tr');
+row.setAttribute('data-webform-href', ' //example.invalid/elsewhere');
+row.querySelector('td').click();
+JS
+    );
+    $this->assertSession()->addressEquals('/admin/structure/webform');
+
+    $this->getSession()->executeScript(<<<'JS'
+const row = document.querySelector('.webform-results-table tr');
+row.setAttribute('data-webform-href', '/admin/structure/webform/add');
+row.querySelector('td').click();
+JS
+    );
+    $this->assertSession()->waitForElement('css', 'form');
+    $this->assertSession()->addressEquals('/admin/structure/webform/add');
   }
 
   /**

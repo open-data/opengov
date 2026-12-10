@@ -395,6 +395,16 @@ webform.settings:
         excluded_elements:
           type: ignore
           label: 'Excluded types'
+    text_format:
+      type: mapping
+      label: 'Text format settings'
+      mapping:
+        allowed_formats:
+          type: sequence
+          label: 'Formats allowed for Webform text-format elements'
+          sequence:
+            type: string
+            label: 'Text format ID'
     html_editor:
       type: mapping
       label: 'HTML editor settings'

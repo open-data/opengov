@@ -577,8 +577,8 @@ interface WebformSubmissionStorageInterface extends ContentEntityStorageInterfac
    * @param \Drupal\Core\Session\AccountInterface|null $account
    *   A user account.
    *
-   * @return \Drupal\webform\WebformSubmissionInterface
-   *   A webform submission.
+   * @return \Drupal\webform\WebformSubmissionInterface|null
+   *   A webform submission, or NULL if no draft is available.
    */
   public function loadDraft(WebformInterface $webform, ?EntityInterface $source_entity = NULL, ?AccountInterface $account = NULL);
 

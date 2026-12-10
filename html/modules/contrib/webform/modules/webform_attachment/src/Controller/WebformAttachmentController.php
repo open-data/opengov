@@ -2,6 +2,7 @@
 
 namespace Drupal\webform_attachment\Controller;
 
+use Drupal\Component\Transliteration\TransliterationInterface;
 use Drupal\Core\Controller\ControllerBase;
 use Drupal\Core\DependencyInjection\ContainerInjectionInterface;
 use Drupal\Core\Render\Element;
@@ -9,6 +10,7 @@ use Drupal\webform\WebformInterface;
 use Drupal\webform\WebformSubmissionInterface;
 use Drupal\webform_attachment\Plugin\WebformElement\WebformAttachmentBase;
 use Symfony\Component\DependencyInjection\ContainerInterface;
+use Symfony\Component\HttpFoundation\HeaderUtils;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
@@ -33,12 +35,18 @@ class WebformAttachmentController extends ControllerBase implements ContainerInj
   protected $elementManager;
 
   /**
+   * The transliteration service.
+   */
+  protected TransliterationInterface $transliteration;
+
+  /**
    * {@inheritdoc}
    */
   public static function create(ContainerInterface $container) {
     $instance = parent::create($container);
     $instance->elementInfo = $container->get('plugin.manager.element_info');
     $instance->elementManager = $container->get('plugin.manager.webform.element');
+    $instance->transliteration = $container->get('transliteration');
     return $instance;
   }
 
@@ -84,29 +92,47 @@ class WebformAttachmentController extends ControllerBase implements ContainerInj
       throw new AccessDeniedHttpException();
     }
 
-    /** @var \Drupal\webform_attachment\Element\WebformAttachmentInterface $element_info */
     // Get base form element for webform element derivatives.
     // @see \Drupal\webform_entity_print\Plugin\Derivative\WebformEntityPrintWebformElementDeriver
     [$type] = explode(':', $element['#type']);
+    /** @var \Drupal\webform_attachment\Element\WebformAttachmentInterface $element_info */
     $element_info = $this->elementInfo->createInstance($type);
 
     // Get attachment information.
     $attachment_name = $element_info::getFileName($element, $webform_submission);
     $attachment_mime = $element_info::getFileMimeType($element, $webform_submission);
     $attachment_content = $element_info::getFileContent($element, $webform_submission);
-    $attachment_size = strlen($attachment_content);
-    $attachment_download = (!empty($element['#download'])) ? 'attachment;' : '';
 
     // Make sure the attachment can be downloaded.
     if (empty($attachment_name) || empty($attachment_content) || empty($attachment_mime)) {
       throw new NotFoundHttpException();
     }
 
+    // HeaderUtils::makeDisposition() rejects '/' and '\\' in file names, and
+    // token-generated names can contain a backslash.
+    $attachment_name = str_replace(['/', '\\'], '', $attachment_name);
+
+    // Provide an ASCII fallback for token-generated attachment names.
+    $filename_fallback = $this->transliteration->transliterate($attachment_name);
+    $filename_fallback = preg_replace('([^\w\s\d\-_~,;:\[\]\(\].]|[\.]{2,})', '', $filename_fallback);
+    $filename_fallback = preg_replace('/\s+/', '-', $filename_fallback);
+    $filename_fallback = trim($filename_fallback, '-');
+    if ($filename_fallback === '') {
+      $filename_fallback = 'attachment';
+    }
+
+    $disposition = !empty($element['#download']) || WebformAttachmentBase::isDownloadMimeType($attachment_mime)
+      ? HeaderUtils::DISPOSITION_ATTACHMENT
+      : HeaderUtils::DISPOSITION_INLINE;
+
     // Return the file.
     $headers = [
-      'Content-Length' => $attachment_size,
+      'Content-Length' => strlen($attachment_content),
       'Content-Type' => $attachment_mime,
-      'Content-Disposition' => $attachment_download . 'filename="' . $filename . '"',
+      'Content-Disposition' => HeaderUtils::makeDisposition(
+        $disposition, $attachment_name, $filename_fallback
+      ),
+      'X-Content-Type-Options' => 'nosniff',
     ];
     return new Response($attachment_content, 200, $headers);
   }

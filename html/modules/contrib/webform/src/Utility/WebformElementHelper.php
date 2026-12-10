@@ -51,6 +51,13 @@ class WebformElementHelper {
     // @phpstan-ignore-next-line
     '#date_time_callbacks' => '#date_time_callbacks',
     '#captcha_validate' => '#captcha_validate',
+    // Element-specific callback containers.
+    '#machine_name' => '#machine_name',
+    '#propsAlter' => '#propsAlter',
+    '#slotsAlter' => '#slotsAlter',
+    // Webform sets this internally. Configuration must not select a different
+    // plugin for an element's #type and bypass its callback preparation.
+    '#webform_plugin_id' => '#webform_plugin_id',
   ];
 
   /**

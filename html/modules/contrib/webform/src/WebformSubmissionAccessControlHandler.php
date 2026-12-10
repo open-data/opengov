@@ -2,10 +2,13 @@
 
 namespace Drupal\webform;
 
+use Drupal\Core\Access\AccessResult;
 use Drupal\Core\Entity\EntityAccessControlHandler;
 use Drupal\Core\Entity\EntityHandlerInterface;
 use Drupal\Core\Entity\EntityInterface;
 use Drupal\Core\Entity\EntityTypeInterface;
+use Drupal\Core\Field\FieldDefinitionInterface;
+use Drupal\Core\Field\FieldItemListInterface;
 use Drupal\Core\Session\AccountInterface;
 use Drupal\webform\Access\WebformAccessResult;
 use Symfony\Component\DependencyInjection\ContainerInterface;
@@ -109,6 +112,50 @@ class WebformSubmissionAccessControlHandler extends EntityAccessControlHandler i
     }
 
     return parent::checkAccess($entity, $operation, $account);
+  }
+
+  /**
+   * {@inheritdoc}
+   *
+   * @phpstan-param \Drupal\Core\Field\FieldItemListInterface<\Drupal\Core\Field\FieldItemInterface>|null $items
+   */
+  protected function checkFieldAccess($operation, FieldDefinitionInterface $field_definition, AccountInterface $account, ?FieldItemListInterface $items = NULL) {
+    $access = parent::checkFieldAccess($operation, $field_definition, $account, $items);
+    if (!$items || !$field_definition->getFieldStorageDefinition()->isBaseField()) {
+      return $access;
+    }
+
+    /** @var \Drupal\webform\WebformSubmissionInterface $submission */
+    $submission = $items->getEntity();
+    $field_name = $field_definition->getName();
+
+    if ($operation === 'view') {
+      // Entity and query access control which submissions can be viewed.
+      // These identifying fields do not require administrative access.
+      if (in_array($field_name, ['serial', 'sid', 'uuid', 'created', 'webform_id'], TRUE)) {
+        return $access;
+      }
+      if ($field_name === 'token') {
+        // Every enabled token operation uses the same bearer token.
+        $webform = $submission->getWebform();
+        $token_access = AccessResult::allowed()
+          ->addCacheableDependency($webform)
+          ->andIf($webform->access('submission_view_any', $account, TRUE));
+        foreach (['view', 'update', 'delete'] as $token_operation) {
+          if ($webform->getSetting('token_' . $token_operation)) {
+            $token_access = $token_access->andIf($submission->access($token_operation, $account, TRUE));
+          }
+        }
+        return $access->andIf($token_access);
+      }
+      return $access->andIf($submission->getWebform()->access('submission_view_any', $account, TRUE));
+    }
+
+    if ($operation === 'edit') {
+      return $access->andIf($submission->getWebform()->access('submission_update_any', $account, TRUE));
+    }
+
+    return $access;
   }
 
 }

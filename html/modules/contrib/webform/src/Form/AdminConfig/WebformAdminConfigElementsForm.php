@@ -7,6 +7,7 @@ use Drupal\Component\Utility\DeprecationHelper;
 use Drupal\Component\Utility\Environment;
 use Drupal\Component\Utility\Xss;
 use Drupal\Core\Form\FormStateInterface;
+use Drupal\filter\Entity\FilterFormat;
 use Drupal\Core\StringTranslation\ByteSizeMarkup;
 use Drupal\file\Plugin\Field\FieldType\FileItem;
 use Drupal\webform\Element\WebformHtmlEditor;
@@ -115,6 +116,7 @@ class WebformAdminConfigElementsForm extends WebformAdminConfigBaseForm {
       '#description' => $this->t('Allowed tags are applied to any element property that may contain HTML markup. Element properties which can contain HTML markup include #title, #description, #field_prefix, and #field_suffix.'),
       '#default_value' => $config->get('element.allowed_tags'),
     ];
+
     $form['element']['wrapper_classes'] = [
       '#type' => 'webform_codemirror',
       '#title' => $this->t('Wrapper CSS classes'),
@@ -171,6 +173,27 @@ class WebformAdminConfigElementsForm extends WebformAdminConfigBaseForm {
       ],
       '#required' => 'required',
       '#default_value' => $config->get('element.default_section_title_tag'),
+    ];
+
+    // Element: Text format.
+    $formats = [];
+    foreach (FilterFormat::loadMultiple() as $format) {
+      if ($format->status()) {
+        $formats[$format->id()] = $format->label();
+      }
+    }
+    $form['text_format'] = [
+      '#type' => 'details',
+      '#title' => $this->t('Text format settings'),
+      '#tree' => TRUE,
+      '#access' => $this->currentUser()->hasPermission('administer site configuration'),
+    ];
+    $form['text_format']['allowed_formats'] = [
+      '#type' => 'checkboxes',
+      '#title' => $this->t('Allowed text formats for submissions'),
+      '#description' => $this->t('Leave blank to allow enabled formats that escape HTML or restrict HTML to safe tags. An explicit selection may include other formats, such as Markdown. Review each format before allowing it.'),
+      '#options' => $formats,
+      '#default_value' => $config->get('text_format.allowed_formats') ?? [],
     ];
 
     // Element: HTML Editor.
@@ -533,6 +556,12 @@ class WebformAdminConfigElementsForm extends WebformAdminConfigBaseForm {
     );
 
     $config->set('html_editor', $form_state->getValue('html_editor'));
+    if ($this->currentUser()->hasPermission('administer site configuration')) {
+      $allowed_formats = array_values(array_filter($form_state->getValue(['text_format', 'allowed_formats']) ?? []));
+      if ($allowed_formats || $config->get('text_format.allowed_formats') !== NULL) {
+        $config->set('text_format.allowed_formats', $allowed_formats);
+      }
+    }
 
     $config->set('format', $format);
 

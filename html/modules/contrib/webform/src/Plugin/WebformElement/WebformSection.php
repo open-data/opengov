@@ -3,6 +3,7 @@
 namespace Drupal\webform\Plugin\WebformElement;
 
 use Drupal\Core\Form\FormStateInterface;
+use Drupal\webform\Utility\WebformXss;
 use Drupal\webform\WebformSubmissionInterface;
 
 /**
@@ -41,12 +42,21 @@ class WebformSection extends ContainerBase {
 
   /**
    * {@inheritdoc}
+   *
+   * @return void
+   *   No return value.
    */
   public function prepare(array &$element, ?WebformSubmissionInterface $webform_submission = NULL) {
     parent::prepare($element, $webform_submission);
 
     if (empty($element['#title_tag'])) {
       $element['#title_tag'] = $this->getDefaultProperty('title_tag');
+    }
+
+    // The tag is interpolated into the section template as HTML markup.
+    if (!is_string($element['#title_tag'])
+      || !in_array(strtolower($element['#title_tag']), WebformXss::getAdminTagList(), TRUE)) {
+      $element['#title_tag'] = 'h2';
     }
   }
 

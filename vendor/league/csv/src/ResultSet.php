@@ -25,7 +25,6 @@ use League\Csv\Schema\Schema;
 use League\Csv\Serializer\Denormalizer;
 use League\Csv\Serializer\MappingFailed;
 use League\Csv\Serializer\TypeCastingFailed;
-use LimitIterator;
 use mysqli_result;
 use OutOfBoundsException;
 use PDOStatement;
@@ -226,12 +225,12 @@ class ResultSet implements TabularDataReader, JsonSerializable
 
     public function firstInferred(?Inspector $inspector = null, array $header = []): array
     {
-        return $this->inferSchema($inspector, $header)->format($this->first());
+        return $this->inferSchema($inspector, $header)->format($this->first($header));
     }
 
     public function lastInferred(?Inspector $inspector = null, array $header = []): array
     {
-        return $this->inferSchema($inspector, $header)->format($this->last());
+        return $this->inferSchema($inspector, $header)->format($this->last($header));
     }
 
     /**
@@ -241,7 +240,7 @@ class ResultSet implements TabularDataReader, JsonSerializable
      */
     public function nthInferred(int $nth, ?Inspector $inspector = null, array $header = []): array
     {
-        return $this->inferSchema($inspector, $header)->format($this->nth($nth));
+        return $this->inferSchema($inspector, $header)->format($this->nth($nth, $header));
     }
 
     public function valueInferred(int|string $column = 0, ?Inspector $inspector = null, array $header = []): mixed
@@ -557,17 +556,16 @@ class ResultSet implements TabularDataReader, JsonSerializable
         return array_values([...$this->records]);
     }
 
-    public function first(): array
+    public function first(array $header = []): array
     {
-        return $this->nth(0);
+        return $this->nth(0, $header);
     }
 
-    public function last(): array
+    public function last(array $header = []): array
     {
-        $last = [];
-        foreach ($this->getRecords() as $last); /* @phpstan-ignore-line */
+        foreach ($this->getRecords($header) as $last);
 
-        return $last;
+        return $last ?? [];
     }
 
     public function value(int|string $column = 0): mixed
@@ -575,21 +573,22 @@ class ResultSet implements TabularDataReader, JsonSerializable
         return $this->selectedColumnValue($this->first(), $column);
     }
 
-    public function nth(int $nth): array
+    public function nth(int $nth, array $header = []): array
     {
         0 <= $nth || throw InvalidArgument::dueToInvalidRecordOffset($nth, __METHOD__);
 
         try {
-            $iterator = new LimitIterator($this->getIterator(), $nth, 1);
-            $iterator->rewind();
-        } catch (OutOfBoundsException) {
+            $offset = 0;
+            foreach ($this->getRecords($header) as $record) {
+                if ($offset++ === $nth) {
+                    return $record;
+                }
+            }
+
+            return [];
+        } catch (OutOfBoundsException $exception) {
             return [];
         }
-
-        /** @var array|null $result */
-        $result = $iterator->current(); /* @phpstan-ignore-line */
-
-        return $result ?? [];
     }
 
     /**

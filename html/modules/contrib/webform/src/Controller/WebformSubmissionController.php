@@ -11,6 +11,7 @@ use Drupal\webform\Element\WebformHtmlEditor;
 use Drupal\webform\WebformInterface;
 use Drupal\webform\WebformSubmissionInterface;
 use Symfony\Component\DependencyInjection\ContainerInterface;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 /**
  * Provides route responses for Webform submissions.
@@ -152,8 +153,15 @@ class WebformSubmissionController extends ControllerBase {
    *
    * @return array
    *   A renderable array containing an access denied page.
+   *
+   * @throws \Symfony\Component\HttpKernel\Exception\NotFoundHttpException
+   *   When the submission does not belong to the webform.
    */
   public function accessDenied(WebformInterface $webform, WebformSubmissionInterface $webform_submission) {
+    if ($webform_submission->getWebform()->id() !== $webform->id()) {
+      throw new NotFoundHttpException();
+    }
+
     // Message.
     $config = $this->config('webform.settings');
     $message = $webform->getSetting('submission_access_denied_message')

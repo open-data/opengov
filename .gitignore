@@ -22,3 +22,8 @@
 
 # Content files
 /content/*
+
+# Nested composer.lock files (flagged by IT-Sec)
+html/core/**/composer.lock
+vendor/**/composer.lock
+html/core/**/tests/fixtures/**/installed.json

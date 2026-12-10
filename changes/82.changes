@@ -1,0 +1,6 @@
+Upgrade drupal webform contributed module from `6.3.1` to `6.3.2`.
+
+As per IT-Sec:
+
+- Remove nested composer.lock files from drupal core and vendor folders.
+- Remove installed.json from dupal tests.

@@ -353,10 +353,10 @@
             var $cardState = $cardStep.find('[data-webform-progress-state]');
             $cardState.toggle(card.active || card.complete);
             if (card.active) {
-              $cardState.html(Drupal.t('Current'));
+              $cardState.text(Drupal.t('Current'));
             }
             if (card.complete) {
-              $cardState.html(Drupal.t('Complete'));
+              $cardState.text(Drupal.t('Complete'));
             }
 
             // Link card step.
@@ -392,7 +392,7 @@
             if (properties.hasOwnProperty(property)) {
               var attribute = '[data-webform-progress-' + property + ']';
               var value = properties[property];
-              $progress.find(attribute).html(value);
+              $progress.find(attribute).text(value);
             }
           }
 
@@ -408,7 +408,7 @@
          */
         function setToggle() {
           var $toggle = $('<button type="button" class="webform-cards-toggle"></button>')
-            .html(options.toggleShowLabel)
+            .text(options.toggleShowLabel)
             .on('click', toggleEventHandler)
             .wrap('<div class="webform-cards-toggle-wrapper"></div>')
             .parent();
@@ -630,7 +630,7 @@
             $form.removeClass('webform-cards-toggle-show');
             $(this)
               .attr('title', options.toggleShowLabel)
-              .html(options.toggleShowLabel);
+              .text(options.toggleShowLabel);
             var $activeCard = $allCards.filter('.webform-card--active');
             setActiveCard($activeCard);
           }
@@ -638,7 +638,7 @@
             $form.addClass('webform-cards-toggle-show');
             $(this)
               .attr('title', options.toggleHideLabel)
-              .html(options.toggleHideLabel);
+              .text(options.toggleHideLabel);
             var $visibleCards = $allCards.filter(':not([style*="display: none"])');
             applyAjaxEffect($visibleCards);
             $nextButton.hide();
@@ -872,7 +872,7 @@
         }
 
         /**
-         * Set button label value or HTML markup.
+         * Set button label as text.
          *
          * @param {jQuery} $button
          *   A jQuery object containing a <button> or <input type="submit">.
@@ -881,7 +881,7 @@
          */
         function setButtonLabel($button, label) {
           if ($button[0].tagName === 'BUTTON') {
-            $button.html(label);
+            $button.text(label);
           }
           else {
             $button.val(label);

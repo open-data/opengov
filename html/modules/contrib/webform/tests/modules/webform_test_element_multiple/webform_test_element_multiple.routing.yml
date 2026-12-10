@@ -1,0 +1,9 @@
+webform_test_element_multiple.form:
+  path: '/webform_test_element_multiple'
+  defaults:
+    _form: '\Drupal\webform_test_element_multiple\Form\WebformTestElementMultipleForm'
+    _title: 'Webform multiple diagnostics'
+  requirements:
+    _permission: 'administer webform'
+  options:
+    _admin_route: TRUE

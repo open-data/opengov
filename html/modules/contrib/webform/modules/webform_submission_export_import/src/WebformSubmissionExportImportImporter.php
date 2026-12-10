@@ -17,6 +17,7 @@ use Drupal\webform\Plugin\WebformElement\WebformLikert;
 use Drupal\webform\Plugin\WebformElement\WebformManagedFileBase;
 use Drupal\webform\Plugin\WebformElementEntityReferenceInterface;
 use Drupal\webform\Plugin\WebformElementManagerInterface;
+use Drupal\webform\Utility\WebformHostsHelper;
 use Drupal\webform\WebformInterface;
 use Drupal\webform\WebformSubmissionForm;
 use Drupal\webform\WebformSubmissionInterface;
@@ -274,14 +275,14 @@ class WebformSubmissionExportImportImporter implements WebformSubmissionExportIm
    * {@inheritdoc}
    */
   public function isRemoteCsvUrlDisabled(): bool {
-    return Settings::get('webform_submission_export_import_csv_hosts') === FALSE;
+    return WebformHostsHelper::getSettingsHosts('webform_submission_export_import_csv_hosts') === FALSE;
   }
 
   /**
    * {@inheritdoc}
    */
   public function getRemoteCsvUrlHosts(): array {
-    $hosts = Settings::get('webform_submission_export_import_csv_hosts', []);
+    $hosts = WebformHostsHelper::getSettingsHosts('webform_submission_export_import_csv_hosts');
     return is_array($hosts) ? $hosts : [];
   }
 
@@ -289,7 +290,7 @@ class WebformSubmissionExportImportImporter implements WebformSubmissionExportIm
    * {@inheritdoc}
    */
   public function isRemoteCsvUrlAllowed(string $url): bool {
-    return $this->isRemoteUrlAllowed($url, $this->getRemoteCsvUrlHosts());
+    return WebformHostsHelper::isSettingHostsUrlAllowed('webform_submission_export_import_csv_hosts', $url);
   }
 
   /**
@@ -310,7 +311,7 @@ class WebformSubmissionExportImportImporter implements WebformSubmissionExportIm
    * {@inheritdoc}
    */
   public function isRemoteFileUrlAllowed(string $url): bool {
-    return $this->isRemoteUrlAllowed($url, $this->getRemoteFileUrlHosts());
+    return WebformHostsHelper::isSettingHostsUrlAllowed('webform_submission_export_import_file_hosts', $url);
   }
 
   /**
@@ -351,43 +352,13 @@ class WebformSubmissionExportImportImporter implements WebformSubmissionExportIm
   }
 
   /**
-   * Determine if a remote URL is allowed by a host list.
-   *
-   * @param string $url
-   *   A remote URL.
-   * @param array $hosts
-   *   An array of allowed remote URL hosts.
-   *
-   * @return bool
-   *   TRUE if the URL is allowed.
-   */
-  protected function isRemoteUrlAllowed(string $url, array $hosts): bool {
-    $url_parts = parse_url($url);
-    if (!$url_parts || empty($url_parts['scheme']) || empty($url_parts['host']) || !in_array(strtolower($url_parts['scheme']), ['http', 'https'], TRUE)) {
-      return FALSE;
-    }
-
-    $host = strtolower($url_parts['host']);
-    foreach ($hosts as $allowed_host) {
-      if (!is_string($allowed_host)) {
-        continue;
-      }
-      $pattern = '/^' . str_replace('\\*', '.*', preg_quote(strtolower($allowed_host), '/')) . '$/D';
-      if (preg_match($pattern, $host)) {
-        return TRUE;
-      }
-    }
-    return FALSE;
-  }
-
-  /**
    * Get the configured remote file URL hosts.
    *
    * @return array
    *   An array of allowed remote file URL hosts.
    */
   public function getRemoteFileUrlHosts(): array {
-    $hosts = Settings::get('webform_submission_export_import_file_hosts', []);
+    $hosts = WebformHostsHelper::getSettingsHosts('webform_submission_export_import_file_hosts');
     return is_array($hosts) ? $hosts : [];
   }
 

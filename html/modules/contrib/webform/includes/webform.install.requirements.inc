@@ -6,13 +6,15 @@
  */
 
 use Drupal\Component\Render\FormattableMarkup;
+use Drupal\Core\Link;
 use Drupal\Core\Url;
+use Drupal\webform\Entity\Webform;
 use Drupal\webform\Plugin\WebformElement\ManagedFile;
 
 /**
  * Implements hook_requirements().
  */
-function webform_requirements($phase) {
+function webform_requirements(string $phase): array {
   $requirements = [];
 
   // Below requirement are for update.php (update) and the Status Report (runtime).
@@ -74,6 +76,44 @@ function webform_requirements($phase) {
         '%module_list' => implode(', ', $experimental),
         ':url' => 'https://www.drupal.org/core/experimental',
       ]),
+      'severity' => REQUIREMENT_WARNING,
+    ];
+  }
+
+  /* ************************************************************************ */
+  // Check handler debugging.
+  /* ************************************************************************ */
+
+  $debug_handlers = [];
+  foreach (Webform::loadMultiple() as $webform) {
+    foreach ($webform->getHandlers(NULL, TRUE) as $handler) {
+      if (empty($handler->getConfiguration()['settings']['debug'])) {
+        continue;
+      }
+
+      $debug_handlers[] = Link::fromTextAndUrl(
+        t('@webform: @handler', ['@webform' => $webform->label(), '@handler' => $handler->label()]),
+        Url::fromRoute('entity.webform.handler.edit_form', [
+          'webform' => $webform->id(),
+          'webform_handler' => $handler->getHandlerId(),
+        ]),
+      )->toString();
+    }
+  }
+  if ($debug_handlers) {
+    $description = [
+      'message' => [
+        '#markup' => t('Handler debugging can display configuration and submission data to visitors. Disable debugging for these handlers:'),
+      ],
+      'handlers' => [
+        '#theme' => 'item_list',
+        '#items' => $debug_handlers,
+      ],
+    ];
+    $requirements['webform_handler_debug'] = [
+      'title' => t('Webform: Handler debugging enabled'),
+      'value' => \Drupal::translation()->formatPlural(count($debug_handlers), '1 handler', '@count handlers'),
+      'description' => \Drupal::service('renderer')->renderInIsolation($description),
       'severity' => REQUIREMENT_WARNING,
     ];
   }

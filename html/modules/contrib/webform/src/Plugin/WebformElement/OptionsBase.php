@@ -845,7 +845,7 @@ abstract class OptionsBase extends WebformElementBase {
         }
         else {
           // Return valid #option.
-          return (isset($options[$value])) ? $value : NULL;
+          return (isset($options[$value ?? ''])) ? $value : NULL;
         }
       }
     }

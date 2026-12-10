@@ -28,6 +28,20 @@ use Symfony\Component\DependencyInjection\ContainerInterface;
 class SettingsWebformHandler extends WebformHandlerBase {
 
   /**
+   * The current user.
+   *
+   * @var \Drupal\Core\Session\AccountProxyInterface
+   */
+  protected $currentUser;
+
+  /**
+   * The module handler.
+   *
+   * @var \Drupal\Core\Extension\ModuleHandlerInterface
+   */
+  protected $moduleHandler;
+
+  /**
    * The typed config manager.
    *
    * @var \Drupal\Core\Config\TypedConfigManagerInterface
@@ -53,6 +67,8 @@ class SettingsWebformHandler extends WebformHandlerBase {
    */
   public static function create(ContainerInterface $container, array $configuration, $plugin_id, $plugin_definition) {
     $instance = parent::create($container, $configuration, $plugin_id, $plugin_definition);
+    $instance->currentUser = $container->get('current_user');
+    $instance->moduleHandler = $container->get('module_handler');
     $instance->typedConfigManager = $container->get('config.typed');
     $instance->tokenManager = $container->get('webform.token_manager');
     return $instance;
@@ -176,6 +192,8 @@ class SettingsWebformHandler extends WebformHandlerBase {
       '#title' => $this->t('Custom settings (YAML)'),
       '#description' => $this->t('Enter the setting name and value as YAML.'),
       '#default_value' => $custom_settings,
+      '#access' => !$this->moduleHandler->moduleExists('webform_ui')
+        || $this->currentUser->hasPermission('edit webform source'),
       // Must set #parents because custom is not a configuration value.
       // @see \Drupal\webform\Plugin\WebformHandler\SettingsWebformHandler::submitConfigurationForm
       '#parents' => ['settings', 'custom'],
@@ -238,9 +256,11 @@ class SettingsWebformHandler extends WebformHandlerBase {
 
     // Make sure custom settings are valid.
     $custom = $form_state->getValue('custom');
-    if ($unknown_custom_settings = array_diff_key($custom, Webform::getDefaultSettings())) {
-      $t_args = ['%name' => WebformArrayHelper::toString(array_keys($unknown_custom_settings))];
-      $form_state->setErrorByName('custom', $this->t('Unknown custom %name setting(s).', $t_args));
+    if (is_array($custom)) {
+      if ($unknown_custom_settings = array_diff_key($custom, Webform::getDefaultSettings())) {
+        $t_args = ['%name' => WebformArrayHelper::toString(array_keys($unknown_custom_settings))];
+        $form_state->setErrorByName('custom', $this->t('Unknown custom %name setting(s).', $t_args));
+      }
     }
   }
 
@@ -248,6 +268,8 @@ class SettingsWebformHandler extends WebformHandlerBase {
    * {@inheritdoc}
    */
   public function submitConfigurationForm(array &$form, FormStateInterface $form_state) {
+    $original_custom_settings = array_diff_key($this->configuration, $this->defaultConfiguration());
+
     // Completely reset configuration so that custom configuration will always
     // be reset.
     $this->configuration = $this->defaultConfiguration();
@@ -261,8 +283,9 @@ class SettingsWebformHandler extends WebformHandlerBase {
     // Cast debug.
     $this->configuration['debug'] = (bool) $form_state->getValue('debug');
 
-    // Append custom settings to configuration.
-    $this->configuration += $form_state->getValue('custom');
+    // Keep existing custom settings when the YAML element is inaccessible.
+    $custom = $form_state->getValue('custom');
+    $this->configuration += is_array($custom) ? $custom : $original_custom_settings;
   }
 
   /**

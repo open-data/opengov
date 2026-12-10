@@ -212,7 +212,7 @@ class WebformTranslationManager implements WebformTranslationManagerInterface {
    */
   protected function removeUnTranslatablePropertiesFromElement(array &$element) {
 
-    $element_type = $element['#type'] ?? NULL;
+    $element_type = $element['#type'] ?? '';
     $translatable_properties = $this->getTranslatableProperties($element_type);
     $element_plugin = $this->elementManager->getElementInstance($element);
     foreach ($element as $property_key => $property_value) {
@@ -249,7 +249,7 @@ class WebformTranslationManager implements WebformTranslationManagerInterface {
    * @return array
    *   An array of translated properties prefixed with a hashes (#).
    */
-  protected function getTranslatableProperties($type) {
+  protected function getTranslatableProperties(string $type) : array {
     if (isset($this->translatableProperties[$type])) {
       return $this->translatableProperties[$type];
     }

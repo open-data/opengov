@@ -2,7 +2,6 @@
 
 namespace Drupal\Tests\webform_attachment\Functional;
 
-use Drupal\Tests\webform\Functional\WebformBrowserTestBase;
 use Drupal\webform\Entity\Webform;
 use Drupal\webform\Entity\WebformSubmission;
 use Drupal\webform_attachment\Element\WebformAttachmentToken;
@@ -12,7 +11,7 @@ use Drupal\webform_attachment\Element\WebformAttachmentToken;
  *
  * @group webform_attachment
  */
-class WebformAttachmentTest extends WebformBrowserTestBase {
+class WebformAttachmentTest extends WebformAttachmentTestBase {
 
   /**
    * Modules to enable.
@@ -131,35 +130,6 @@ class WebformAttachmentTest extends WebformBrowserTestBase {
     $this->drupalGet("/webform/$webform_id/submissions/$sid/attachment/webform_attachment_twig_download/test_twig.xml");
     $assert_session->responseContains('<?xml version="1.0"?>
 <textfield>Some text</textfield>');
-
-    /* ********************************************************************** */
-    // URL.
-    /* ********************************************************************** */
-
-    $webform_id = 'test_attachment_url';
-    $webform_attachment_url = Webform::load('test_attachment_url');
-
-    $sid = $this->postSubmissionTest($webform_attachment_url);
-
-    // Check that both attachments are displayed on the results page.
-    $this->drupalGet('/admin/structure/webform/manage/test_attachment_url/results/submissions');
-    $assert_session->responseContains('<td><a href="' . $base_url . '/webform/' . $webform_id . '/submissions/' . $sid . '/attachment/webform_attachment_url/MAINTAINERS.txt">MAINTAINERS.txt</a></td>');
-    $assert_session->responseContains('<td><a href="' . $base_url . '/webform/' . $webform_id . '/submissions/' . $sid . '/attachment/webform_attachment_path/drupalicon.png">drupalicon.png</a></td>');
-    $assert_session->responseContains('<td><a href="' . $base_url . '/webform/' . $webform_id . '/submissions/' . $sid . '/attachment/webform_attachment_url_download/MAINTAINERS.txt">Download</a></td>');
-
-    // Check that only the download attachment is displayed on
-    // the submission page.
-    $this->drupalGet("/admin/structure/webform/manage/test_attachment_url/submission/$sid");
-    $assert_session->responseNotContains('<a href="' . $base_url . '/webform/' . $webform_id . '/submissions/' . $sid . '/attachment/webform_attachment_url/MAINTAINERS.txt">MAINTAINERS.txt</a>');
-    $assert_session->responseNotContains('<a href="' . $base_url . '/webform/' . $webform_id . '/submissions/' . $sid . '/attachment/webform_attachment_path/drupalicon.png">drupalicon.png</a>');
-    $assert_session->responseContains('<a href="' . $base_url . '/webform/' . $webform_id . '/submissions/' . $sid . '/attachment/webform_attachment_url_download/MAINTAINERS.txt">Download</a>');
-
-    $assert_session->responseNotContains('<a href="' . $base_url . '/webform/' . $webform_id . '/submissions/' . $sid . '/attachment/webform_attachment_url/MAINTAINERS.txt">MAINTAINERS.txt</a>');
-    $assert_session->responseContains('<a href="' . $base_url . '/webform/' . $webform_id . '/submissions/' . $sid . '/attachment/webform_attachment_url_download/MAINTAINERS.txt">Download</a>');
-
-    // Check the attachment's content.
-    $this->drupalGet("/webform/$webform_id/submissions/$sid/attachment/webform_attachment_url_download/MAINTAINERS.txt");
-    $assert_session->responseContains('https://www.drupal.org/contribute');
 
     /* ********************************************************************** */
     // Access.

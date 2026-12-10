@@ -2,12 +2,19 @@
 
 namespace Drupal\Tests\webform\Functional\Element;
 
+use Drupal\webform\Entity\Webform;
+
 /**
  * Tests for email_confirm element.
  *
  * @group webform
  */
 class WebformElementEmailConfirmTest extends WebformElementBrowserTestBase {
+
+  /**
+   * {@inheritdoc}
+   */
+  protected static $modules = ['webform', 'webform_ui'];
 
   /**
    * Webforms to load.
@@ -112,6 +119,81 @@ email_confirm_flexbox: example@example.com");
     ];
     $this->submitForm($edit, 'Submit');
     $assert_session->responseNotContains('<li class="messages__item">Confirm Email field is required.</li>');
+  }
+
+  /**
+   * Tests that unsafe confirmation properties are rejected and removed.
+   */
+  public function testUntrustedConfirmPropertiesAreRejected(): void {
+    $builder = $this->drupalCreateUser([
+      'access content',
+      'access webform overview',
+      'create webform',
+      'edit own webform',
+      'edit webform source',
+    ]);
+    $this->drupalLogin($builder);
+
+    $this->drupalGet('/admin/structure/webform/add');
+    $this->submitForm([
+      'id' => 'test_email_confirm_composite',
+      'title' => 'Test email confirm composite',
+    ], 'Save');
+
+    $this->drupalGet('/admin/structure/webform/manage/test_email_confirm_composite/element/add/webform_custom_composite');
+    $this->submitForm([
+      'key' => 'composite',
+      'properties[element][elements][items][0][key]' => 'email_confirm',
+      'properties[element][elements][items][0][type]' => 'webform_email_confirm',
+      'properties[element][elements][items][0][title]' => 'Email confirmation',
+      'title' => 'Composite',
+    ], 'Save');
+
+    $this->drupalGet('/admin/structure/webform/manage/test_email_confirm_composite/element/composite/edit');
+    $this->assertSession()->statusCodeEquals(200);
+
+    $field = 'properties[element][elements][items][0][custom]';
+    $custom = $this->getSession()->getPage()->findField($field);
+    $this->assertNotNull($custom);
+    $custom->setValue("confirm__placeholder: 'Repeat email'\n");
+    $this->submitForm([], 'Save');
+
+    $webform = Webform::load('test_email_confirm_composite');
+    $elements = $webform->getElementsDecoded();
+    $this->assertSame('Repeat email', $elements['composite']['#element']['email_confirm']['#confirm__placeholder']);
+
+    $this->drupalGet('/admin/structure/webform/manage/test_email_confirm_composite/element/composite/edit');
+    $custom = $this->getSession()->getPage()->findField($field);
+    $this->assertNotNull($custom);
+    $custom->setValue("confirm__machine_name:\n  exists: untrusted_callback\nconfirm__webform_plugin_id: textfield\nconfirm__propsAlter: [untrusted_callback]\nconfirm__slotsAlter: [untrusted_callback]\n");
+    $this->submitForm([], 'Save');
+    $this->assertSession()->pageTextContains('Element contains ignored/unsupported properties');
+
+    $webform = Webform::load('test_email_confirm_composite');
+    $elements = $webform->getElementsDecoded();
+    $this->assertSame('Repeat email', $elements['composite']['#element']['email_confirm']['#confirm__placeholder']);
+
+    // Existing configuration is filtered when the webform is initialized.
+    $elements['composite']['#element']['email_confirm'] += [
+      '#confirm__machine_name' => ['exists' => 'untrusted_callback'],
+      '#confirm__webform_plugin_id' => 'textfield',
+      '#confirm__propsAlter' => ['untrusted_callback'],
+      '#confirm__slotsAlter' => ['untrusted_callback'],
+    ];
+    $webform->setElements($elements);
+    $webform->save();
+    $this->assertArrayHasKey('#confirm__machine_name', $webform->getElementsDecoded()['composite']['#element']['email_confirm']);
+    $initialized = $webform->getElementsInitialized();
+    $this->assertSame('webform_custom_composite', $initialized['composite']['#webform_plugin_id']);
+    $email_confirm = $initialized['composite']['#element']['email_confirm'];
+    $this->assertSame('Repeat email', $email_confirm['#confirm__placeholder']);
+    foreach (['machine_name', 'webform_plugin_id', 'propsAlter', 'slotsAlter'] as $property) {
+      $this->assertArrayNotHasKey("#confirm__$property", $email_confirm);
+    }
+
+    $this->drupalLogout();
+    $this->drupalGet('/webform/test_email_confirm_composite');
+    $this->assertSession()->statusCodeEquals(200);
   }
 
 }

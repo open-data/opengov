@@ -113,6 +113,11 @@ class WebformTokenManager implements WebformTokenManagerInterface {
     // Replace tokens within an array.
     if (is_array($text)) {
       foreach ($text as $key => $token_value) {
+        if (!empty($options['ignored_keys'])
+          && in_array($key, $options['ignored_keys'])) {
+          continue;
+        }
+
         $text[$key] = $this->replace($token_value, $entity, $data, $options, $bubbleable_metadata);
       }
       return $text;
@@ -149,6 +154,7 @@ class WebformTokenManager implements WebformTokenManagerInterface {
     $text = $this->prepareSuffixes($text, $suffixes);
 
     // Replace the webform related tokens.
+    unset($options['ignored_keys']);
     $text = $this->token->replace($text, $data, $options, $bubbleable_metadata);
 
     // Process token suffixes.

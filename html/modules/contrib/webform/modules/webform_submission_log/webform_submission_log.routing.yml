@@ -65,4 +65,4 @@ entity.node.webform_submission.log:
         type: 'entity:node'
   requirements:
     _permission: 'access webform submission log'
-    _custom_access: '\Drupal\webform_node\Access\WebformNodeAccess::checkWebformLogAccess'
+    _custom_access: '\Drupal\webform_node\Access\WebformNodeAccess::checkWebformSubmissionLogAccess'

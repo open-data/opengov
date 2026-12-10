@@ -176,9 +176,15 @@ class WebformElementAttributes extends FormElementBase {
       $attributes['style'] = $values['style'];
     }
 
-    // Make sure the attributes are validate via the WebformCodeMirror element.
+    if (empty($element['attributes']['#access'])) {
+      // Preserve custom attributes when the editor is inaccessible.
+      $existing_attributes = $element['#default_value'];
+      unset($existing_attributes['class'], $existing_attributes['style']);
+      $attributes += $existing_attributes;
+    }
+    // Make sure the attributes are validated via the WebformCodeMirror element.
     // @see \Drupal\webform\Element\WebformCodeMirror::validateWebformCodeMirror
-    if (!empty($values['attributes']) && !$form_state->getError($element['attributes'])) {
+    elseif (!empty($values['attributes']) && !$form_state->getError($element['attributes'])) {
       $attributes += Yaml::decode($values['attributes']);
     }
 
