@@ -109,11 +109,7 @@ abstract class AbstractControlStructureSpacing implements Sniff
 		return $this->getTokensToCheck();
 	}
 
-	/**
-	 * @phpcsSuppress SlevomatCodingStandard.TypeHints.ParameterTypeHint.MissingNativeTypeHint
-	 * @param int $controlStructurePointer
-	 */
-	public function process(File $phpcsFile, $controlStructurePointer): void
+	public function process(File $phpcsFile, int $controlStructurePointer): void
 	{
 		$this->checkLinesBefore($phpcsFile, $controlStructurePointer);
 
@@ -136,14 +132,13 @@ abstract class AbstractControlStructureSpacing implements Sniff
 			}
 		}
 
-		$nonWhitespacePointerBefore = TokenHelper::findPreviousNonWhitespace($phpcsFile, $controlStructurePointer - 1);
-
-		$controlStructureStartPointer = $controlStructurePointer;
+		$controlStructureStartPointer = $this->getControlStructureStartPointer($phpcsFile, $controlStructurePointer);
+		$nonWhitespacePointerBefore = TokenHelper::findPreviousNonWhitespace($phpcsFile, $controlStructureStartPointer - 1);
 		$pointerBefore = $nonWhitespacePointerBefore;
 
 		$pointerToCheckFirst = $pointerBefore;
 
-		if (in_array($tokens[$nonWhitespacePointerBefore]['code'], Tokens::$commentTokens, true)) {
+		if (in_array($tokens[$nonWhitespacePointerBefore]['code'], Tokens::COMMENT_TOKENS, true)) {
 			$effectivePointerBefore = TokenHelper::findPreviousEffective($phpcsFile, $pointerBefore - 1);
 
 			if ($tokens[$effectivePointerBefore]['line'] === $tokens[$nonWhitespacePointerBefore]['line']) {
@@ -232,6 +227,14 @@ abstract class AbstractControlStructureSpacing implements Sniff
 		$phpcsFile->fixer->endChangeset();
 	}
 
+	/**
+	 * @phpcsSuppress SlevomatCodingStandard.Functions.UnusedParameter
+	 */
+	protected function getControlStructureStartPointer(File $phpcsFile, int $controlStructurePointer): int
+	{
+		return $controlStructurePointer;
+	}
+
 	protected function checkLinesAfter(File $phpcsFile, int $controlStructurePointer): void
 	{
 		$tokens = $phpcsFile->getTokens();
@@ -261,7 +264,7 @@ abstract class AbstractControlStructureSpacing implements Sniff
 			return;
 		}
 
-		$hasCommentAfter = in_array($tokens[$notWhitespacePointerAfter]['code'], Tokens::$commentTokens, true);
+		$hasCommentAfter = in_array($tokens[$notWhitespacePointerAfter]['code'], Tokens::COMMENT_TOKENS, true);
 		$isCommentAfterOnSameLine = false;
 		$pointerAfter = $notWhitespacePointerAfter;
 
@@ -466,7 +469,7 @@ abstract class AbstractControlStructureSpacing implements Sniff
 				if (TokenHelper::findPrevious($phpcsFile, T_SWITCH, $pointer - 1) === $switchPointer) {
 					$pointerBeforeCaseOrDefault = TokenHelper::findPreviousNonWhitespace($phpcsFile, $pointer - 1);
 					if (
-						in_array($tokens[$pointerBeforeCaseOrDefault]['code'], Tokens::$commentTokens, true)
+						in_array($tokens[$pointerBeforeCaseOrDefault]['code'], Tokens::COMMENT_TOKENS, true)
 						&& $tokens[$pointerBeforeCaseOrDefault]['line'] + 1 === $tokens[$pointer]['line']
 					) {
 						$pointerBeforeCaseOrDefault = TokenHelper::findPreviousExcluding(

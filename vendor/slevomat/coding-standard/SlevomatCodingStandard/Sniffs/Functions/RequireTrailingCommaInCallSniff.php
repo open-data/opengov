@@ -12,9 +12,6 @@ use const T_CLOSE_PARENTHESIS;
 use const T_COMMA;
 use const T_ISSET;
 use const T_OPEN_PARENTHESIS;
-use const T_PARENT;
-use const T_SELF;
-use const T_STATIC;
 use const T_STRING;
 use const T_UNSET;
 use const T_VARIABLE;
@@ -36,11 +33,7 @@ class RequireTrailingCommaInCallSniff implements Sniff
 		];
 	}
 
-	/**
-	 * @phpcsSuppress SlevomatCodingStandard.TypeHints.ParameterTypeHint.MissingNativeTypeHint
-	 * @param int $parenthesisOpenerPointer
-	 */
-	public function process(File $phpcsFile, $parenthesisOpenerPointer): void
+	public function process(File $phpcsFile, int $parenthesisOpenerPointer): void
 	{
 		$this->enable = SniffSettingsHelper::isEnabledByPhpVersion($this->enable, 70300);
 
@@ -54,7 +47,7 @@ class RequireTrailingCommaInCallSniff implements Sniff
 
 		if (!in_array(
 			$tokens[$pointerBeforeParenthesisOpener]['code'],
-			[...TokenHelper::ONLY_NAME_TOKEN_CODES, T_STRING, T_VARIABLE, T_ISSET, T_UNSET, T_CLOSE_PARENTHESIS, T_SELF, T_STATIC, T_PARENT],
+			[...TokenHelper::NAME_TOKEN_CODES, T_STRING, T_VARIABLE, T_ISSET, T_UNSET, T_CLOSE_PARENTHESIS, ...TokenHelper::CLASS_KEYWORD_CODES],
 			true,
 		)) {
 			return;
@@ -67,7 +60,9 @@ class RequireTrailingCommaInCallSniff implements Sniff
 
 		$parenthesisCloserPointer = $tokens[$parenthesisOpenerPointer]['parenthesis_closer'];
 
-		if ($tokens[$parenthesisOpenerPointer]['line'] === $tokens[$parenthesisCloserPointer]['line']) {
+		if ($parenthesisCloserPointer === null
+			|| $tokens[$parenthesisOpenerPointer]['line'] === $tokens[$parenthesisCloserPointer]['line']
+		) {
 			return;
 		}
 

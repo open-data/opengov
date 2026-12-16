@@ -19,6 +19,7 @@ use PHPStan\PhpDocParser\Ast\Type\UnionTypeNode;
 use SlevomatCodingStandard\Helpers\Annotation;
 use SlevomatCodingStandard\Helpers\AnnotationHelper;
 use SlevomatCodingStandard\Helpers\AnnotationTypeHelper;
+use SlevomatCodingStandard\Helpers\AttributeHelper;
 use SlevomatCodingStandard\Helpers\DocCommentHelper;
 use SlevomatCodingStandard\Helpers\FixerHelper;
 use SlevomatCodingStandard\Helpers\NamespaceHelper;
@@ -38,19 +39,15 @@ use function implode;
 use function in_array;
 use function sprintf;
 use function strtolower;
+use const T_ANON_CLASS;
 use const T_AS;
+use const T_CLASS;
 use const T_COMMA;
 use const T_CONST;
 use const T_DOC_COMMENT_CLOSE_TAG;
 use const T_DOC_COMMENT_STAR;
-use const T_FINAL;
 use const T_FUNCTION;
-use const T_PRIVATE;
-use const T_PROTECTED;
-use const T_PUBLIC;
 use const T_SEMICOLON;
-use const T_STATIC;
-use const T_VAR;
 use const T_VARIABLE;
 
 class PropertyTypeHintSniff implements Sniff
@@ -89,22 +86,10 @@ class PropertyTypeHintSniff implements Sniff
 	 */
 	public function register(): array
 	{
-		// Other modifiers cannot be used without type hint
-		return [
-			T_VAR,
-			T_PUBLIC,
-			T_PROTECTED,
-			T_PRIVATE,
-			T_STATIC,
-			T_FINAL,
-		];
+		return TokenHelper::PROPERTY_MODIFIERS_TOKEN_CODES;
 	}
 
-	/**
-	 * @phpcsSuppress SlevomatCodingStandard.TypeHints.ParameterTypeHint.MissingNativeTypeHint
-	 * @param int $pointer
-	 */
-	public function process(File $phpcsFile, $pointer): void
+	public function process(File $phpcsFile, int $pointer): void
 	{
 		$this->enableNativeTypeHint = SniffSettingsHelper::isEnabledByPhpVersion($this->enableNativeTypeHint, 70400);
 		$this->enableMixedTypeHint = $this->enableNativeTypeHint
@@ -133,7 +118,7 @@ class PropertyTypeHintSniff implements Sniff
 			return;
 		}
 
-		$propertyPointer = TokenHelper::findNext($phpcsFile, [T_FUNCTION, T_CONST, T_VARIABLE], $pointer + 1);
+		$propertyPointer = TokenHelper::findNext($phpcsFile, [T_CLASS, T_ANON_CLASS, T_FUNCTION, T_CONST, T_VARIABLE], $pointer + 1);
 
 		if ($propertyPointer === null || $tokens[$propertyPointer]['code'] !== T_VARIABLE) {
 			return;
@@ -187,6 +172,8 @@ class PropertyTypeHintSniff implements Sniff
 		array $prefixedPropertyAnnotations
 	): void
 	{
+		$isInherited = AttributeHelper::hasAttribute($phpcsFile, $propertyPointer, '\Override');
+
 		$suppressNameAnyTypeHint = $this->getSniffName(self::CODE_MISSING_ANY_TYPE_HINT);
 		$isSuppressedAnyTypeHint = SuppressHelper::isSniffSuppressed($phpcsFile, $propertyPointer, $suppressNameAnyTypeHint);
 
@@ -205,7 +192,10 @@ class PropertyTypeHintSniff implements Sniff
 				return;
 			}
 
-			if (!$isSuppressedAnyTypeHint) {
+			if (
+				!$isSuppressedAnyTypeHint
+				&& !$isInherited
+			) {
 				$phpcsFile->addError(
 					sprintf(
 						$this->enableNativeTypeHint
@@ -361,7 +351,7 @@ class PropertyTypeHintSniff implements Sniff
 			$nullableTypeHint = true;
 		}
 
-		if ($isSuppressedNativeTypeHint) {
+		if ($isSuppressedNativeTypeHint || $isInherited) {
 			return;
 		}
 
@@ -425,6 +415,8 @@ class PropertyTypeHintSniff implements Sniff
 		array $prefixedPropertyAnnotations
 	): void
 	{
+		$isInherited = AttributeHelper::hasAttribute($phpcsFile, $propertyPointer, '\Override');
+
 		$suppressName = $this->getSniffName(self::CODE_MISSING_TRAVERSABLE_TYPE_HINT_SPECIFICATION);
 		$isSuppressed = SuppressHelper::isSniffSuppressed($phpcsFile, $propertyPointer, $suppressName);
 
@@ -438,7 +430,10 @@ class PropertyTypeHintSniff implements Sniff
 					return;
 				}
 
-				if (!$isSuppressed) {
+				if (
+					!$isSuppressed
+					&& !$isInherited
+				) {
 					$phpcsFile->addError(
 						sprintf(
 							'@var annotation of property %s does not specify type hint for its items.',
