@@ -24,11 +24,7 @@ class RequireTrailingCommaInDeclarationSniff implements Sniff
 		return TokenHelper::FUNCTION_TOKEN_CODES;
 	}
 
-	/**
-	 * @phpcsSuppress SlevomatCodingStandard.TypeHints.ParameterTypeHint.MissingNativeTypeHint
-	 * @param int $functionPointer
-	 */
-	public function process(File $phpcsFile, $functionPointer): void
+	public function process(File $phpcsFile, int $functionPointer): void
 	{
 		$this->enable = SniffSettingsHelper::isEnabledByPhpVersion($this->enable, 80000);
 
@@ -41,7 +37,10 @@ class RequireTrailingCommaInDeclarationSniff implements Sniff
 		$parenthesisOpenerPointer = $tokens[$functionPointer]['parenthesis_opener'];
 		$parenthesisCloserPointer = $tokens[$functionPointer]['parenthesis_closer'];
 
-		if ($tokens[$parenthesisOpenerPointer]['line'] === $tokens[$parenthesisCloserPointer]['line']) {
+		if ($parenthesisOpenerPointer === null
+			|| $parenthesisCloserPointer === null
+			|| $tokens[$parenthesisOpenerPointer]['line'] === $tokens[$parenthesisCloserPointer]['line']
+		) {
 			return;
 		}
 

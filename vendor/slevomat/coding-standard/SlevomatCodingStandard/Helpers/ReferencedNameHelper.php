@@ -3,52 +3,55 @@
 namespace SlevomatCodingStandard\Helpers;
 
 use PHP_CodeSniffer\Files\File;
-use PHP_CodeSniffer\Util\Tokens;
 use function array_key_exists;
 use function array_reverse;
 use function array_values;
 use function count;
 use function in_array;
 use function is_array;
+use function strtolower;
 use function token_get_all;
 use const T_ANON_CLASS;
 use const T_ARRAY;
 use const T_AS;
 use const T_ATTRIBUTE;
+use const T_ATTRIBUTE_END;
 use const T_BITWISE_AND;
 use const T_BITWISE_OR;
 use const T_CATCH;
 use const T_CLASS;
+use const T_CLOSE_CURLY_BRACKET;
 use const T_CLOSE_PARENTHESIS;
 use const T_COLON;
 use const T_COMMA;
 use const T_CONST;
 use const T_DECLARE;
+use const T_DOUBLE_ARROW;
 use const T_DOUBLE_COLON;
 use const T_DOUBLE_QUOTED_STRING;
 use const T_ELLIPSIS;
 use const T_ENUM;
 use const T_ENUM_CASE;
+use const T_EQUAL;
 use const T_EXTENDS;
+use const T_FINAL;
 use const T_FUNCTION;
 use const T_GOTO;
 use const T_HEREDOC;
 use const T_IMPLEMENTS;
 use const T_INSTANCEOF;
-use const T_NAME_FULLY_QUALIFIED;
-use const T_NAME_QUALIFIED;
-use const T_NAME_RELATIVE;
 use const T_NAMESPACE;
 use const T_NEW;
 use const T_NS_SEPARATOR;
 use const T_NULLABLE;
 use const T_NULLSAFE_OBJECT_OPERATOR;
 use const T_OBJECT_OPERATOR;
+use const T_OPEN_CURLY_BRACKET;
 use const T_OPEN_PARENTHESIS;
 use const T_OPEN_SHORT_ARRAY;
 use const T_OPEN_TAG;
 use const T_PARAM_NAME;
-use const T_STRING;
+use const T_SEMICOLON;
 use const T_TRAIT;
 use const T_TYPE_INTERSECTION;
 use const T_TYPE_UNION;
@@ -82,44 +85,6 @@ class ReferencedNameHelper
 		return SniffLocalCache::getAndSetIfNotCached($phpcsFile, 'referencesFromAttributes', $lazyValue);
 	}
 
-	public static function getReferenceName(File $phpcsFile, int $nameStartPointer, int $nameEndPointer): string
-	{
-		$tokens = $phpcsFile->getTokens();
-
-		$referencedName = '';
-		for ($i = $nameStartPointer; $i <= $nameEndPointer; $i++) {
-			if (in_array($tokens[$i]['code'], Tokens::$emptyTokens, true)) {
-				continue;
-			}
-
-			$referencedName .= $tokens[$i]['content'];
-		}
-
-		return $referencedName;
-	}
-
-	public static function getReferencedNameEndPointer(File $phpcsFile, int $startPointer): int
-	{
-		$tokens = $phpcsFile->getTokens();
-
-		$nameTokenCodesWithWhitespace = [...TokenHelper::NAME_TOKEN_CODES, ...TokenHelper::INEFFECTIVE_TOKEN_CODES];
-
-		$lastNamePointer = $startPointer;
-		for ($i = $startPointer + 1; $i < count($tokens); $i++) {
-			if (!in_array($tokens[$i]['code'], $nameTokenCodesWithWhitespace, true)) {
-				break;
-			}
-
-			if (!in_array($tokens[$i]['code'], TokenHelper::NAME_TOKEN_CODES, true)) {
-				continue;
-			}
-
-			$lastNamePointer = $i;
-		}
-
-		return $lastNamePointer;
-	}
-
 	/**
 	 * @return list<ReferencedName>
 	 */
@@ -134,15 +99,15 @@ class ReferencedNameHelper
 
 		$tokens = $phpcsFile->getTokens();
 		while (true) {
-			$nameStartPointer = TokenHelper::findNext($phpcsFile, $nameTokenCodes, $beginSearchAtPointer);
-			if ($nameStartPointer === null) {
+			$namePointer = TokenHelper::findNext($phpcsFile, $nameTokenCodes, $beginSearchAtPointer);
+			if ($namePointer === null) {
 				break;
 			}
 
 			// Find referenced names inside double quotes string
-			if (self::isNeedParsedContent($tokens[$nameStartPointer]['code'])) {
-				$content = $tokens[$nameStartPointer]['content'];
-				$currentPointer = $nameStartPointer + 1;
+			if (self::isNeedParsedContent($tokens[$namePointer]['code'])) {
+				$content = $tokens[$namePointer]['content'];
+				$currentPointer = $namePointer + 1;
 				while (self::isNeedParsedContent($tokens[$currentPointer]['code'])) {
 					$content .= $tokens[$currentPointer]['content'];
 					$currentPointer++;
@@ -150,7 +115,7 @@ class ReferencedNameHelper
 
 				$names = self::getReferencedNamesFromString($content);
 				foreach ($names as $name) {
-					$referencedNames[] = new ReferencedName($name, $nameStartPointer, $nameStartPointer, ReferencedName::TYPE_CLASS);
+					$referencedNames[] = new ReferencedName($name, $namePointer, $namePointer, ReferencedName::TYPE_CLASS);
 				}
 
 				$beginSearchAtPointer = $currentPointer;
@@ -158,33 +123,31 @@ class ReferencedNameHelper
 			}
 
 			// Attributes are parsed in specific method
-			$attributeStartPointerBefore = TokenHelper::findPrevious($phpcsFile, T_ATTRIBUTE, $nameStartPointer - 1, $beginSearchAtPointer);
+			$attributeStartPointerBefore = TokenHelper::findPrevious($phpcsFile, T_ATTRIBUTE, $namePointer - 1, $beginSearchAtPointer);
 			if ($attributeStartPointerBefore !== null) {
-				if ($tokens[$attributeStartPointerBefore]['attribute_closer'] > $nameStartPointer) {
+				if ($tokens[$attributeStartPointerBefore]['attribute_closer'] > $namePointer) {
 					$beginSearchAtPointer = $tokens[$attributeStartPointerBefore]['attribute_closer'] + 1;
 					continue;
 				}
 			}
 
-			if (!self::isReferencedName($phpcsFile, $nameStartPointer)) {
+			if (!self::isReferencedName($phpcsFile, $namePointer)) {
 				/** @var int $beginSearchAtPointer */
 				$beginSearchAtPointer = TokenHelper::findNextExcluding(
 					$phpcsFile,
 					[...TokenHelper::INEFFECTIVE_TOKEN_CODES, ...$nameTokenCodes],
-					$nameStartPointer + 1,
+					$namePointer + 1,
 				);
 				continue;
 			}
 
-			$nameEndPointer = self::getReferencedNameEndPointer($phpcsFile, $nameStartPointer);
-
 			$referencedNames[] = new ReferencedName(
-				self::getReferenceName($phpcsFile, $nameStartPointer, $nameEndPointer),
-				$nameStartPointer,
-				$nameEndPointer,
-				self::getReferenceType($phpcsFile, $nameStartPointer, $nameEndPointer),
+				$tokens[$namePointer]['content'],
+				$namePointer,
+				$namePointer,
+				self::getReferenceType($phpcsFile, $namePointer, $namePointer),
 			);
-			$beginSearchAtPointer = $nameEndPointer + 1;
+			$beginSearchAtPointer = $namePointer + 1;
 		}
 		return $referencedNames;
 	}
@@ -200,6 +163,11 @@ class ReferencedNameHelper
 			return $tokens[$previousTokenBeforeStartPointer]['code'] === T_NEW
 				? ReferencedName::TYPE_CLASS
 				: ReferencedName::TYPE_FUNCTION;
+		}
+
+		if ($tokens[$previousTokenBeforeStartPointer]['code'] === T_CONST) {
+			// Type of typed constant
+			return ReferencedName::TYPE_CLASS;
 		}
 
 		if (
@@ -299,6 +267,11 @@ class ReferencedNameHelper
 	{
 		$tokens = $phpcsFile->getTokens();
 
+		if (self::isPropertyHookName($phpcsFile, $startPointer)) {
+			// PHP 8.4 property hook keywords ("get"/"set") are not name references.
+			return false;
+		}
+
 		$nextPointer = TokenHelper::findNextEffective($phpcsFile, $startPointer + 1);
 		$previousPointer = TokenHelper::findPreviousEffective($phpcsFile, $startPointer - 1);
 
@@ -316,13 +289,24 @@ class ReferencedNameHelper
 
 		$previousToken = $tokens[$previousPointer];
 
+		if ($tokens[$nextPointer]['code'] === T_EQUAL) {
+			$pointerBeforeType = TokenHelper::findPreviousExcluding(
+				$phpcsFile,
+				[...TokenHelper::TYPE_HINT_TOKEN_CODES, T_NULLABLE, ...TokenHelper::INEFFECTIVE_TOKEN_CODES],
+				$startPointer - 1,
+			);
+			if ($pointerBeforeType !== null && $tokens[$pointerBeforeType]['code'] === T_CONST) {
+				// Constant name
+				return false;
+			}
+		}
+
 		$skipTokenCodes = [
 			T_FUNCTION,
 			T_DOUBLE_COLON,
 			T_OBJECT_OPERATOR,
 			T_NULLSAFE_OBJECT_OPERATOR,
 			T_NAMESPACE,
-			T_CONST,
 			T_ENUM_CASE,
 		];
 
@@ -385,14 +369,88 @@ class ReferencedNameHelper
 			return false;
 		}
 
-		$endPointer = self::getReferencedNameEndPointer($phpcsFile, $startPointer);
-		$referencedName = self::getReferenceName($phpcsFile, $startPointer, $endPointer);
+		$referencedName = $tokens[$startPointer]['content'];
 
 		if (TypeHintHelper::isSimpleTypeHint($referencedName) || $referencedName === 'object') {
 			return $tokens[$nextPointer]['code'] === T_OPEN_PARENTHESIS;
 		}
 
 		return true;
+	}
+
+	private static function isPropertyHookName(File $phpcsFile, int $pointer): bool
+	{
+		$tokens = $phpcsFile->getTokens();
+
+		$lowercasedName = strtolower($tokens[$pointer]['content']);
+		if ($lowercasedName !== 'get' && $lowercasedName !== 'set') {
+			return false;
+		}
+
+		// A property hook is declared as "get => ...", "set => ...", "get { ... }",
+		// "set { ... }", "set(...) ..." or, without a body, "get;" and "set;".
+		$nextPointer = TokenHelper::findNextEffective($phpcsFile, $pointer + 1);
+		if (
+			$nextPointer === null
+			|| !in_array(
+				$tokens[$nextPointer]['code'],
+				[T_DOUBLE_ARROW, T_OPEN_CURLY_BRACKET, T_OPEN_PARENTHESIS, T_SEMICOLON],
+				true,
+			)
+		) {
+			return false;
+		}
+
+		// The name must sit directly inside a property hook list, i.e. the nearest
+		// enclosing curly bracket must be a bracket pair (property hook lists are
+		// not scopes, unlike function/match bodies) that follows the property.
+		// This excludes array keys, match arms and method bodies.
+		$enclosingPointer = $pointer;
+		do {
+			$enclosingPointer = TokenHelper::findPrevious($phpcsFile, T_OPEN_CURLY_BRACKET, $enclosingPointer - 1);
+			if ($enclosingPointer === null) {
+				return false;
+			}
+
+			$closerPointer = $tokens[$enclosingPointer]['bracket_closer'] ?? null;
+		} while ($closerPointer === null || $closerPointer < $pointer);
+
+		if (array_key_exists('scope_condition', $tokens[$enclosingPointer])) {
+			return false;
+		}
+
+		// The hook list follows the property variable or its default value ("$items = [] {").
+		$variablePointer = TokenHelper::findPrevious($phpcsFile, T_VARIABLE, $enclosingPointer - 1);
+		$afterVariablePointer = $variablePointer !== null ? TokenHelper::findNextEffective($phpcsFile, $variablePointer + 1) : null;
+		if ($afterVariablePointer !== $enclosingPointer) {
+			if (
+				$afterVariablePointer === null
+				|| $tokens[$afterVariablePointer]['code'] !== T_EQUAL
+				|| !PropertyHelper::isProperty($phpcsFile, $variablePointer, true)
+				|| TokenHelper::findNext(
+					$phpcsFile,
+					[T_SEMICOLON, T_OPEN_CURLY_BRACKET, T_CLOSE_CURLY_BRACKET],
+					$afterVariablePointer + 1,
+				) !== $enclosingPointer
+			) {
+				return false;
+			}
+		}
+
+		// The name must start a hook declaration, not appear in an arrow hook body such as "get => get()".
+		$previousPointer = TokenHelper::findPreviousEffective($phpcsFile, $pointer - 1);
+		while (true) {
+			if ($tokens[$previousPointer]['code'] === T_ATTRIBUTE_END) {
+				$previousPointer = TokenHelper::findPreviousEffective($phpcsFile, $tokens[$previousPointer]['attribute_opener'] - 1);
+			} elseif ($tokens[$previousPointer]['code'] === T_FINAL || $tokens[$previousPointer]['content'] === '&') {
+				$previousPointer = TokenHelper::findPreviousEffective($phpcsFile, $previousPointer - 1);
+			} else {
+				break;
+			}
+		}
+
+		return $previousPointer === $enclosingPointer
+			|| in_array($tokens[$previousPointer]['code'], [T_SEMICOLON, T_CLOSE_CURLY_BRACKET], true);
 	}
 
 	/**
@@ -432,8 +490,6 @@ class ReferencedNameHelper
 					continue;
 				}
 
-				$referencedNameEndPointer = self::getReferencedNameEndPointer($phpcsFile, $pointer);
-
 				$pointerBefore = TokenHelper::findPreviousEffective($phpcsFile, $pointer - 1);
 
 				if (in_array($tokens[$pointerBefore]['code'], [T_OPEN_TAG, T_ATTRIBUTE], true)) {
@@ -441,13 +497,13 @@ class ReferencedNameHelper
 				} elseif ($tokens[$pointerBefore]['code'] === T_COMMA && $level === 0) {
 					$referenceType = ReferencedName::TYPE_CLASS;
 				} elseif (self::isReferencedName($phpcsFile, $pointer)) {
-					$referenceType = self::getReferenceType($phpcsFile, $pointer, $referencedNameEndPointer);
+					$referenceType = self::getReferenceType($phpcsFile, $pointer, $pointer);
 				} else {
 					$searchPointer = $pointer + 1;
 					continue;
 				}
 
-				$referencedName = self::getReferenceName($phpcsFile, $pointer, $referencedNameEndPointer);
+				$referencedName = $tokens[$pointer]['content'];
 
 				$referencedNames[] = new ReferencedName(
 					$referencedName,
@@ -456,7 +512,7 @@ class ReferencedNameHelper
 					$referenceType,
 				);
 
-				$searchPointer = $referencedNameEndPointer + 1;
+				$searchPointer = $pointer + 1;
 
 			} while (true);
 		}
@@ -485,7 +541,11 @@ class ReferencedNameHelper
 				$referencedName = '';
 				$tmpPosition = $position - 1;
 				while (true) {
-					if (!is_array($subTokens[$tmpPosition]) || !in_array($subTokens[$tmpPosition][0], [T_NS_SEPARATOR, T_STRING], true)) {
+					if (!isset($subTokens[$tmpPosition]) || !is_array($subTokens[$tmpPosition])) {
+						break;
+					}
+					// We need to check namespace separator because of support for PHP 7.4
+					if (!in_array($subTokens[$tmpPosition][0], [T_NS_SEPARATOR, ...TokenHelper::NAME_TOKEN_CODES], true)) {
 						break;
 					}
 
@@ -493,23 +553,22 @@ class ReferencedNameHelper
 					$tmpPosition--;
 				}
 
-				$referencedNames[] = $referencedName;
+				if ($referencedName !== '') {
+					$referencedNames[] = $referencedName;
+				}
 			} elseif (is_array($token) && $token[0] === T_NEW) {
 				$referencedName = '';
 				$tmpPosition = $position + 1;
 				while (true) {
-					if (!is_array($subTokens[$tmpPosition])) {
+					if (!isset($subTokens[$tmpPosition]) || !is_array($subTokens[$tmpPosition])) {
 						break;
 					}
 					if ($subTokens[$tmpPosition][0] === T_WHITESPACE) {
 						$tmpPosition++;
 						continue;
 					}
-					if (!in_array(
-						$subTokens[$tmpPosition][0],
-						[T_STRING, T_NS_SEPARATOR, T_NAME_QUALIFIED, T_NAME_FULLY_QUALIFIED, T_NAME_RELATIVE],
-						true,
-					)) {
+					// We need to check namespace separator because of support for PHP 7.4
+					if (!in_array($subTokens[$tmpPosition][0], [T_NS_SEPARATOR, ...TokenHelper::NAME_TOKEN_CODES], true)) {
 						break;
 					}
 

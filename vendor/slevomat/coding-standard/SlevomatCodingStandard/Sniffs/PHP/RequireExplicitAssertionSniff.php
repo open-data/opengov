@@ -61,11 +61,7 @@ class RequireExplicitAssertionSniff implements Sniff
 		];
 	}
 
-	/**
-	 * @phpcsSuppress SlevomatCodingStandard.TypeHints.ParameterTypeHint.MissingNativeTypeHint
-	 * @param int $docCommentOpenPointer
-	 */
-	public function process(File $phpcsFile, $docCommentOpenPointer): void
+	public function process(File $phpcsFile, int $docCommentOpenPointer): void
 	{
 		$tokens = $phpcsFile->getTokens();
 
@@ -289,6 +285,7 @@ class RequireExplicitAssertionSniff implements Sniff
 		if (
 			$this->enableIntegerRanges
 			&& $typeNode instanceof GenericTypeNode
+			&& $typeNode->type instanceof IdentifierTypeNode
 			&& $typeNode->type->name === 'int'
 			&& count($typeNode->genericTypes) === 2
 		) {

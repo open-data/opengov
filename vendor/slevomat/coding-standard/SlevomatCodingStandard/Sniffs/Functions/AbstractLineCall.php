@@ -7,13 +7,11 @@ use PHP_CodeSniffer\Sniffs\Sniff;
 use SlevomatCodingStandard\Helpers\TokenHelper;
 use function rtrim;
 use function trim;
+use const T_BITWISE_AND;
 use const T_CLOSE_PARENTHESIS;
 use const T_COMMA;
 use const T_FUNCTION;
 use const T_OPEN_PARENTHESIS;
-use const T_PARENT;
-use const T_SELF;
-use const T_STATIC;
 use const T_WHITESPACE;
 
 abstract class AbstractLineCall implements Sniff
@@ -24,7 +22,7 @@ abstract class AbstractLineCall implements Sniff
 	 */
 	public function register(): array
 	{
-		return [...TokenHelper::ONLY_NAME_TOKEN_CODES, T_SELF, T_STATIC, T_PARENT];
+		return [...TokenHelper::NAME_TOKEN_CODES, ...TokenHelper::CLASS_KEYWORD_CODES];
 	}
 
 	protected function isCall(File $phpcsFile, int $stringPointer): bool
@@ -38,6 +36,10 @@ abstract class AbstractLineCall implements Sniff
 		}
 
 		$previousPointer = TokenHelper::findPreviousEffective($phpcsFile, $stringPointer - 1);
+
+		if ($tokens[$previousPointer]['code'] === T_BITWISE_AND) {
+			$previousPointer = TokenHelper::findPreviousEffective($phpcsFile, $previousPointer - 1);
+		}
 
 		return $tokens[$previousPointer]['code'] !== T_FUNCTION;
 	}
