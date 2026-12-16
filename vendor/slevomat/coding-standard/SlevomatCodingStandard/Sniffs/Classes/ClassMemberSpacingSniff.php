@@ -21,10 +21,14 @@ use function str_repeat;
 use const T_AS;
 use const T_ATTRIBUTE_END;
 use const T_CLOSE_CURLY_BRACKET;
+use const T_CLOSURE;
 use const T_CONST;
 use const T_ENUM_CASE;
 use const T_FUNCTION;
 use const T_OPEN_CURLY_BRACKET;
+use const T_OPEN_PARENTHESIS;
+use const T_OPEN_SHORT_ARRAY;
+use const T_OPEN_SQUARE_BRACKET;
 use const T_SEMICOLON;
 use const T_USE;
 use const T_VARIABLE;
@@ -44,11 +48,7 @@ class ClassMemberSpacingSniff implements Sniff
 		return TokenHelper::CLASS_TYPE_WITH_ANONYMOUS_CLASS_TOKEN_CODES;
 	}
 
-	/**
-	 * @phpcsSuppress SlevomatCodingStandard.TypeHints.ParameterTypeHint.MissingNativeTypeHint
-	 * @param int $classPointer
-	 */
-	public function process(File $phpcsFile, $classPointer): void
+	public function process(File $phpcsFile, int $classPointer): void
 	{
 		$this->linesCountBetweenMembers = SniffSettingsHelper::normalizeInteger($this->linesCountBetweenMembers);
 
@@ -214,7 +214,7 @@ class ClassMemberSpacingSniff implements Sniff
 				continue;
 			}
 
-			if (in_array($tokens[$pointerBefore]['code'], Tokens::$commentTokens, true)) {
+			if (in_array($tokens[$pointerBefore]['code'], Tokens::COMMENT_TOKENS, true)) {
 				$pointerBeforeComment = TokenHelper::findPreviousEffective($phpcsFile, $pointerBefore - 1);
 				if ($tokens[$pointerBeforeComment]['line'] !== $tokens[$pointerBefore]['line']) {
 					$memberFirstCodePointer = array_key_exists('comment_opener', $tokens[$pointerBefore])
@@ -263,23 +263,37 @@ class ClassMemberSpacingSniff implements Sniff
 	{
 		$tokens = $phpcsFile->getTokens();
 
-		if (
-			$tokens[$memberPointer]['code'] === T_USE
-			// Property with hooks
-			|| $tokens[$memberPointer]['code'] === T_VARIABLE
-		) {
-			$pointer = TokenHelper::findNextLocal($phpcsFile, [T_SEMICOLON, T_OPEN_CURLY_BRACKET], $memberPointer + 1);
-
-			return $tokens[$pointer]['code'] === T_OPEN_CURLY_BRACKET
-				? $tokens[$pointer]['bracket_closer']
-				: $pointer;
-		}
-
 		if ($tokens[$memberPointer]['code'] === T_FUNCTION && !FunctionHelper::isAbstract($phpcsFile, $memberPointer)) {
 			return $tokens[$memberPointer]['scope_closer'];
 		}
 
-		return TokenHelper::findNext($phpcsFile, T_SEMICOLON, $memberPointer + 1);
+		$pointer = $memberPointer + 1;
+		do {
+			/** @var int $pointer */
+			$pointer = TokenHelper::findNext(
+				$phpcsFile,
+				[T_SEMICOLON, T_OPEN_CURLY_BRACKET, T_OPEN_PARENTHESIS, T_OPEN_SHORT_ARRAY, T_OPEN_SQUARE_BRACKET, T_CLOSURE],
+				$pointer,
+			);
+
+			if ($tokens[$pointer]['code'] === T_SEMICOLON) {
+				return $pointer;
+			}
+
+			if ($tokens[$pointer]['code'] === T_OPEN_CURLY_BRACKET) {
+				// Trait use with conflict resolution or property with hooks
+				return $tokens[$pointer]['bracket_closer'];
+			}
+
+			if ($tokens[$pointer]['code'] === T_OPEN_PARENTHESIS) {
+				$pointer = $tokens[$pointer]['parenthesis_closer'] + 1;
+			} elseif (in_array($tokens[$pointer]['code'], [T_OPEN_SHORT_ARRAY, T_OPEN_SQUARE_BRACKET], true)) {
+				$pointer = $tokens[$pointer]['bracket_closer'] + 1;
+			} else {
+				$pointer = $tokens[$pointer]['scope_closer'] + 1;
+			}
+
+		} while (true);
 	}
 
 }

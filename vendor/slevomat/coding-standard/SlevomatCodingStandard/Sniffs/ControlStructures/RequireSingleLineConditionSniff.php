@@ -6,9 +6,9 @@ use PHP_CodeSniffer\Files\File;
 use PHP_CodeSniffer\Util\Tokens;
 use SlevomatCodingStandard\Helpers\FixerHelper;
 use SlevomatCodingStandard\Helpers\SniffSettingsHelper;
+use SlevomatCodingStandard\Helpers\StringHelper;
 use SlevomatCodingStandard\Helpers\TokenHelper;
 use function sprintf;
-use function strlen;
 
 class RequireSingleLineConditionSniff extends AbstractLineCondition
 {
@@ -19,11 +19,7 @@ class RequireSingleLineConditionSniff extends AbstractLineCondition
 
 	public bool $alwaysForSimpleConditions = true;
 
-	/**
-	 * @phpcsSuppress SlevomatCodingStandard.TypeHints.ParameterTypeHint.MissingNativeTypeHint
-	 * @param int $controlStructurePointer
-	 */
-	public function process(File $phpcsFile, $controlStructurePointer): void
+	public function process(File $phpcsFile, int $controlStructurePointer): void
 	{
 		$this->maxLineLength = SniffSettingsHelper::normalizeInteger($this->maxLineLength);
 
@@ -53,10 +49,10 @@ class RequireSingleLineConditionSniff extends AbstractLineCondition
 		$condition = $this->getCondition($phpcsFile, $parenthesisOpenerPointer, $parenthesisCloserPointer);
 		$lineEnd = $this->getLineEnd($phpcsFile, $parenthesisCloserPointer);
 
-		$lineLength = strlen($lineStart . $condition . $lineEnd);
+		$lineLength = StringHelper::charactersCount($lineStart . $condition . $lineEnd);
 		$isSimpleCondition = TokenHelper::findNext(
 			$phpcsFile,
-			Tokens::$booleanOperators,
+			Tokens::BOOLEAN_OPERATORS,
 			$parenthesisOpenerPointer + 1,
 			$parenthesisCloserPointer,
 		) === null;

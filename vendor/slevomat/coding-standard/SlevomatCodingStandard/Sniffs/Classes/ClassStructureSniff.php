@@ -24,8 +24,10 @@ use function array_merge;
 use function array_shift;
 use function array_values;
 use function assert;
+use function count;
 use function implode;
 use function in_array;
+use function intdiv;
 use function ltrim;
 use function preg_replace;
 use function preg_split;
@@ -208,14 +210,10 @@ class ClassStructureSniff implements Sniff
 	 */
 	public function register(): array
 	{
-		return array_values(Tokens::$ooScopeTokens);
+		return array_values(Tokens::OO_SCOPE_TOKENS);
 	}
 
-	/**
-	 * @phpcsSuppress SlevomatCodingStandard.TypeHints.ParameterTypeHint.MissingNativeTypeHint
-	 * @param int $pointer
-	 */
-	public function process(File $phpcsFile, $pointer): int
+	public function process(File $phpcsFile, int $pointer): int
 	{
 		$tokens = $phpcsFile->getTokens();
 		$rootScopeToken = $tokens[$pointer];
@@ -426,9 +424,17 @@ class ClassStructureSniff implements Sniff
 					$requiredName = strtolower($methodRequirement['name']);
 
 					if (StringHelper::endsWith($requiredName, '*')) {
+						/** @var lowercase-string $methodNamePrefix */
 						$methodNamePrefix = substr($requiredName, 0, -1);
 
 						if ($method === $methodNamePrefix || !StringHelper::startsWith($method, $methodNamePrefix)) {
+							continue;
+						}
+					} elseif (StringHelper::startsWith($requiredName, '*')) {
+						/** @var lowercase-string $methodNameSuffix */
+						$methodNameSuffix = substr($requiredName, 1);
+
+						if ($method === $methodNameSuffix || !StringHelper::endsWith($method, $methodNameSuffix)) {
 							continue;
 						}
 					} elseif ($method !== $requiredName) {
@@ -516,7 +522,7 @@ class ClassStructureSniff implements Sniff
 		$previousPointer = $pointer - 1;
 
 		$endTokenCodes = [T_OPEN_CURLY_BRACKET, T_CLOSE_CURLY_BRACKET, T_SEMICOLON];
-		$tokenCodesToSearch = [...array_values(Tokens::$scopeModifiers), ...$endTokenCodes];
+		$tokenCodesToSearch = [...array_values(Tokens::SCOPE_MODIFIERS), ...$endTokenCodes];
 
 		do {
 			$previousPointer = TokenHelper::findPrevious($phpcsFile, $tokenCodesToSearch, $previousPointer - 1);
@@ -584,7 +590,20 @@ class ClassStructureSniff implements Sniff
 
 	private function getParentClassName(File $phpcsFile, int $pointer): string
 	{
-		$classPointer = TokenHelper::findPrevious($phpcsFile, Tokens::$ooScopeTokens, $pointer - 1);
+		$classPointers = ClassHelper::getAllClassPointers($phpcsFile);
+		$classPointer = null;
+		$low = 0;
+		$high = count($classPointers) - 1;
+		while ($low <= $high) {
+			$middle = intdiv($low + $high, 2);
+			if ($classPointers[$middle] >= $pointer) {
+				$high = $middle - 1;
+				continue;
+			}
+
+			$classPointer = $classPointers[$middle];
+			$low = $middle + 1;
+		}
 		assert($classPointer !== null);
 
 		return ClassHelper::getName($phpcsFile, $classPointer);
