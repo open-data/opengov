@@ -20,7 +20,7 @@ class UnnecessaryHeredocSniff implements Sniff
      *
      * @var array<string>
      */
-    private $escapeChars = [
+    private const ESCAPE_CHARS = [
         // Octal sequences.
         '\0',
         '\1',
@@ -53,8 +53,7 @@ class UnnecessaryHeredocSniff implements Sniff
     public function register()
     {
         return [T_START_HEREDOC];
-
-    }//end register()
+    }
 
 
     /**
@@ -66,7 +65,7 @@ class UnnecessaryHeredocSniff implements Sniff
      *
      * @return void
      */
-    public function process(File $phpcsFile, $stackPtr)
+    public function process(File $phpcsFile, int $stackPtr)
     {
         $tokens = $phpcsFile->getTokens();
 
@@ -106,12 +105,12 @@ class UnnecessaryHeredocSniff implements Sniff
                 $phpcsFile->recordMetric($stackPtr, 'Heredoc contains interpolation or expression', 'yes');
                 return;
             }
-        }//end foreach
+        }
 
         $phpcsFile->recordMetric($stackPtr, 'Heredoc contains interpolation or expression', 'no');
 
         // Check for escape sequences which aren't supported in nowdocs.
-        foreach ($this->escapeChars as $testChar) {
+        foreach (self::ESCAPE_CHARS as $testChar) {
             if (strpos($body, $testChar) !== false) {
                 return;
             }
@@ -124,22 +123,23 @@ class UnnecessaryHeredocSniff implements Sniff
             $phpcsFile->fixer->beginChangeset();
 
             $identifier  = trim(ltrim($tokens[$stackPtr]['content'], '<'));
-            $replaceWith = "'".trim($identifier, '"')."'";
+            $replaceWith = "'" . trim($identifier, '"') . "'";
             $replacement = str_replace($identifier, $replaceWith, $tokens[$stackPtr]['content']);
             $phpcsFile->fixer->replaceToken($stackPtr, $replacement);
 
             for ($i = ($stackPtr + 1); $i < $closer; $i++) {
-                $content = $tokens[$i]['content'];
-                $content = str_replace(['\\$', '\\\\'], ['$', '\\'], $content);
-                if ($tokens[$i]['content'] !== $content) {
+                $origContent = $tokens[$i]['content'];
+                if (isset($tokens[$i]['orig_content']) === true) {
+                    $origContent = $tokens[$i]['orig_content'];
+                }
+
+                $content = str_replace(['\\$', '\\\\'], ['$', '\\'], $origContent);
+                if ($origContent !== $content) {
                     $phpcsFile->fixer->replaceToken($i, $content);
                 }
             }
 
             $phpcsFile->fixer->endChangeset();
         }
-
-    }//end process()
-
-
-}//end class
+    }
+}

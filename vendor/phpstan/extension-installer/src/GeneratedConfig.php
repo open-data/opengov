@@ -79,7 +79,7 @@ final class GeneratedConfig
         1 => 'rules.neon',
       ),
     ),
-    'version' => '2.1.10',
+    'version' => '2.1.11',
     'phpstanVersionConstraint' => '>=2.4.0.0-dev, <3.0.0.0-dev',
   ),
 );

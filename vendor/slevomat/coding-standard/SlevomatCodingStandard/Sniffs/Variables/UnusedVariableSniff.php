@@ -21,12 +21,14 @@ use const T_AS;
 use const T_BITWISE_AND;
 use const T_CLOSE_CURLY_BRACKET;
 use const T_CLOSE_SHORT_ARRAY;
+use const T_CLOSE_TAG;
 use const T_CLOSURE;
 use const T_COMMA;
 use const T_CONCAT_EQUAL;
 use const T_DEC;
 use const T_DIV_EQUAL;
 use const T_DO;
+use const T_DOLLAR;
 use const T_DOUBLE_ARROW;
 use const T_DOUBLE_COLON;
 use const T_DOUBLE_QUOTED_STRING;
@@ -57,6 +59,7 @@ use const T_PLUS_EQUAL;
 use const T_POW_EQUAL;
 use const T_PRINT;
 use const T_RETURN;
+use const T_SEMICOLON;
 use const T_SL_EQUAL;
 use const T_SR_EQUAL;
 use const T_STATIC;
@@ -85,11 +88,7 @@ class UnusedVariableSniff implements Sniff
 		];
 	}
 
-	/**
-	 * @phpcsSuppress SlevomatCodingStandard.TypeHints.ParameterTypeHint.MissingNativeTypeHint
-	 * @param int $pointer
-	 */
-	public function process(File $phpcsFile, $pointer): void
+	public function process(File $phpcsFile, int $pointer): void
 	{
 		if (!$this->isAssignment($phpcsFile, $pointer)) {
 			return;
@@ -121,7 +120,7 @@ class UnusedVariableSniff implements Sniff
 			return;
 		}
 
-		if (in_array($tokens[$previousPointer]['code'], Tokens::$castTokens, true)) {
+		if (in_array($tokens[$previousPointer]['code'], Tokens::CAST_TOKENS, true)) {
 			$previousPointer = TokenHelper::findPreviousEffective($phpcsFile, $previousPointer - 1);
 		}
 
@@ -168,13 +167,7 @@ class UnusedVariableSniff implements Sniff
 			return;
 		}
 
-		$scopeOwnerPointer = ScopeHelper::getRootPointer($phpcsFile, $pointer - 1);
-		foreach (array_reverse($tokens[$pointer]['conditions'], true) as $conditionPointer => $conditionTokenCode) {
-			if (in_array($conditionTokenCode, TokenHelper::FUNCTION_TOKEN_CODES, true)) {
-				$scopeOwnerPointer = $conditionPointer;
-				break;
-			}
-		}
+		$scopeOwnerPointer = $this->findScopeOwnerPointer($phpcsFile, $pointer);
 
 		if (in_array($tokens[$scopeOwnerPointer]['code'], TokenHelper::FUNCTION_TOKEN_CODES, true)) {
 			if ($this->isStaticOrGlobalVariable($phpcsFile, $scopeOwnerPointer, $variableName)) {
@@ -191,13 +184,20 @@ class UnusedVariableSniff implements Sniff
 			) {
 				return;
 			}
+
+			if ($this->isCapturedByReferenceInClosure($phpcsFile, $scopeOwnerPointer, $pointer)) {
+				return;
+			}
 		}
 
 		if ($this->isReference($phpcsFile, $scopeOwnerPointer, $pointer)) {
 			return;
 		}
 
-		if (VariableHelper::isUsedInScopeAfterPointer($phpcsFile, $scopeOwnerPointer, $pointer, $pointer + 1)) {
+		if (
+			VariableHelper::isUsedInScopeAfterPointer($phpcsFile, $scopeOwnerPointer, $pointer, $pointer + 1)
+			|| $this->isUsedThroughGlobalInFunction($phpcsFile, $scopeOwnerPointer, $variableName)
+		) {
 			return;
 		}
 
@@ -554,7 +554,58 @@ class UnusedVariableSniff implements Sniff
 			}
 
 			$pointerBeforeParameter = TokenHelper::findPreviousEffective($phpcsFile, $i - 1);
+			while ($tokens[$pointerBeforeParameter]['code'] === T_COMMA) {
+				$previousVariablePointer = TokenHelper::findPreviousEffective($phpcsFile, $pointerBeforeParameter - 1);
+				if ($tokens[$previousVariablePointer]['code'] !== T_VARIABLE) {
+					break;
+				}
+
+				$pointerBeforeParameter = TokenHelper::findPreviousEffective($phpcsFile, $previousVariablePointer - 1);
+			}
+
 			if (in_array($tokens[$pointerBeforeParameter]['code'], [T_STATIC, T_GLOBAL], true)) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	private function findScopeOwnerPointer(File $phpcsFile, int $pointer): int
+	{
+		foreach (array_reverse($phpcsFile->getTokens()[$pointer]['conditions'], true) as $conditionPointer => $conditionTokenCode) {
+			if (in_array($conditionTokenCode, TokenHelper::FUNCTION_TOKEN_CODES, true)) {
+				return $conditionPointer;
+			}
+		}
+
+		return ScopeHelper::getRootPointer($phpcsFile, $pointer - 1);
+	}
+
+	private function isUsedThroughGlobalInFunction(File $phpcsFile, int $scopeOwnerPointer, string $variableName): bool
+	{
+		$tokens = $phpcsFile->getTokens();
+
+		if (in_array($tokens[$scopeOwnerPointer]['code'], TokenHelper::FUNCTION_TOKEN_CODES, true)) {
+			return false;
+		}
+
+		foreach (TokenHelper::findNextAll($phpcsFile, T_GLOBAL, 0) as $globalPointer) {
+			$functionPointer = $this->findScopeOwnerPointer($phpcsFile, $globalPointer);
+			$statementEndPointer = TokenHelper::findNext($phpcsFile, [T_SEMICOLON, T_CLOSE_TAG], $globalPointer + 1);
+			$globalVariablePointer = TokenHelper::findNextContent(
+				$phpcsFile,
+				T_VARIABLE,
+				$variableName,
+				$globalPointer + 1,
+				$statementEndPointer,
+			);
+			if (
+				$globalVariablePointer !== null
+				&& $tokens[$globalVariablePointer - 1]['code'] !== T_DOLLAR
+				&& in_array($tokens[$functionPointer]['code'], TokenHelper::FUNCTION_TOKEN_CODES, true)
+				&& VariableHelper::isUsedInScopeAfterPointer($phpcsFile, $functionPointer, $globalVariablePointer, $statementEndPointer + 1)
+			) {
 				return true;
 			}
 		}
@@ -640,6 +691,28 @@ class UnusedVariableSniff implements Sniff
 		return false;
 	}
 
+	private function isCapturedByReferenceInClosure(File $phpcsFile, int $functionPointer, int $variablePointer): bool
+	{
+		$tokens = $phpcsFile->getTokens();
+
+		foreach (TokenHelper::findNextAll(
+			$phpcsFile,
+			T_CLOSURE,
+			$tokens[$functionPointer]['scope_opener'] + 1,
+			$variablePointer,
+		) as $closurePointer) {
+			if ($this->findScopeOwnerPointer($phpcsFile, $closurePointer) !== $functionPointer) {
+				continue;
+			}
+
+			if ($this->isInheritedVariablePassedByReference($phpcsFile, $closurePointer, $tokens[$variablePointer]['content'])) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
 	private function isPartOfStatementAndWithIncrementOrDecrementOperator(File $phpcsFile, int $variablePointer): bool
 	{
 		$tokens = $phpcsFile->getTokens();
@@ -663,10 +736,10 @@ class UnusedVariableSniff implements Sniff
 			$tokens[$previousPointer]['code'],
 			array_merge(
 				[T_STRING_CONCAT, T_ECHO, T_RETURN, T_EXIT, T_PRINT, T_COMMA, T_EMPTY, T_EVAL, T_YIELD],
-				Tokens::$operators,
-				Tokens::$assignmentTokens,
-				Tokens::$booleanOperators,
-				Tokens::$castTokens,
+				Tokens::OPERATORS,
+				Tokens::ASSIGNMENT_TOKENS,
+				Tokens::BOOLEAN_OPERATORS,
+				Tokens::CAST_TOKENS,
 			),
 			true,
 		);
