@@ -100,7 +100,7 @@
     "stylelint-order": "^7.0.1",
     "stylelint-prettier": "^5.0.3",
     "tabbable": "^6.3.0",
-    "terser": "^5.48.0",
+    "terser": "^5.51.3",
     "terser-webpack-plugin": "^5.6.1",
     "transliteration": "^2.3.5",
     "tua-body-scroll-lock": "^1.6.0",
