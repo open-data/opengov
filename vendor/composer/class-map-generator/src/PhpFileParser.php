@@ -66,7 +66,7 @@ class PhpFileParser
         }
 
         // return early if there is no chance of matching anything in this file
-        Preg::matchAllStrictGroups('{\b(?:class|interface|trait'.$extraTypes.')\s}i', $contents, $matches);
+        Preg::matchAllStrictGroups('{\b(?:class|interface|trait'.$extraTypes.')(?:\s|/[*/]|#)}i', $contents, $matches);
         if ([] === $matches[0]) {
             return [];
         }
@@ -74,6 +74,9 @@ class PhpFileParser
         $p = new PhpFileCleaner($contents, \count($matches[0]), $rawContents);
         $contents = $p->clean();
         unset($p);
+
+        // nothing after __halt_compiler() is PHP code, it is the data of the file
+        $contents = Preg::replace('{\b(?<![\\\\$:>])__halt_compiler\s*+\(.*}is', '', $contents);
 
         Preg::matchAll('{
             (?:
