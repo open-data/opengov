@@ -1,11 +1,15 @@
 <?php declare(strict_types=1);
 namespace Nevay\SPI\Composer;
 
+use Closure;
+use Composer\Command\BaseCommand;
 use Composer\Composer;
 use Composer\EventDispatcher\EventSubscriberInterface;
 use Composer\IO\IOInterface;
 use Composer\Package\Package;
 use Composer\Package\PackageInterface;
+use Composer\Plugin\Capability\CommandProvider;
+use Composer\Plugin\Capable;
 use Composer\Plugin\PluginInterface;
 use Composer\Script\Event;
 use Composer\Script\ScriptEvents;
@@ -18,26 +22,42 @@ use ReflectionClass;
 use RuntimeException;
 use function array_diff;
 use function array_fill_keys;
+use function array_filter;
 use function array_unique;
+use function array_values;
+use function assert;
 use function class_exists;
 use function getcwd;
 use function implode;
+use function in_array;
 use function is_string;
 use function json_encode;
+use function method_exists;
 use function preg_match;
 use function realpath;
 use function sprintf;
 use function var_export;
+use const JSON_THROW_ON_ERROR;
 use const JSON_UNESCAPED_SLASHES;
 use const JSON_UNESCAPED_UNICODE;
 
-final class Plugin implements PluginInterface, EventSubscriberInterface {
+final class Plugin implements PluginInterface, EventSubscriberInterface, Capable {
 
     private const FQCN_REGEX = '/^\\\\?[a-zA-Z_\x80-\xff][a-zA-Z0-9_\x80-\xff]*(?:\\\\[a-zA-Z_\x80-\xff][a-zA-Z0-9_\x80-\xff]*)*$/';
 
     public static function getSubscribedEvents(): array {
         return [
             ScriptEvents::PRE_AUTOLOAD_DUMP => 'preAutoloadDump',
+        ];
+    }
+
+    public function getCapabilities(): array {
+        if (!method_exists(BaseCommand::class, 'requireComposer')) {
+            return [];
+        }
+
+        return [
+            CommandProvider::class => PluginCommandProvider::class,
         ];
     }
 
@@ -56,16 +76,23 @@ final class Plugin implements PluginInterface, EventSubscriberInterface {
     }
 
     public function preAutoloadDump(Event $event): void {
+        self::runWithAutoloader($event->getComposer(), $event->isDevMode(), $this->dumpGeneratedServiceProviderData(...), $event);
+    }
+
+    /**
+     * @internal
+     */
+    public static function runWithAutoloader(Composer $composer, bool $devMode, Closure $closure, mixed ...$args): mixed {
         // ClassLoader creation based on EventDispatcher::getScriptListeners()
-        $package = $event->getComposer()->getPackage();
-        $packages = $event->getComposer()->getRepositoryManager()->getLocalRepository()->getCanonicalPackages();
-        $packageMap = $event->getComposer()->getAutoloadGenerator()->buildPackageMap($event->getComposer()->getInstallationManager(), $package, $packages);
-        $map = $event->getComposer()->getAutoloadGenerator()->parseAutoloads($packageMap, $package);
-        $loader = $event->getComposer()->getAutoloadGenerator()->createLoader($map);
+        $package = $composer->getPackage();
+        $packages = self::packages($composer, $devMode);
+        $packageMap = $composer->getAutoloadGenerator()->buildPackageMap($composer->getInstallationManager(), $package, $packages);
+        $map = $composer->getAutoloadGenerator()->parseAutoloads($packageMap, $package);
+        $loader = $composer->getAutoloadGenerator()->createLoader($map);
 
         $loader->register();
         try {
-            $this->dumpGeneratedServiceProviderData($event);
+            return ($closure)(...$args);
         } finally {
             $loader->unregister();
         }
@@ -73,7 +100,7 @@ final class Plugin implements PluginInterface, EventSubscriberInterface {
 
     private function dumpGeneratedServiceProviderData(Event $event): void {
         $match = '';
-        foreach ($this->serviceProviders($event->getComposer(), $event->getIO()) as $service => $providers) {
+        foreach (self::serviceProviders($event->getComposer(), $event->getIO(), devMode: $event->isDevMode()) as $service => $providers) {
             if (!preg_match(self::FQCN_REGEX, $service)) {
                 $event->getIO()->warning(sprintf('Invalid extra.spi configuration, expected class name, got "%s" (%s)', $service, implode(', ', array_unique($providers))));
                 continue;
@@ -102,11 +129,13 @@ final class Plugin implements PluginInterface, EventSubscriberInterface {
                     continue;
                 }
 
+                $condition = self::providerRuntimeValidatedRequirements($provider);
+
                 if ($provider[0] !== '\\') {
                     $provider = '\\' . $provider;
                 }
 
-                if ($condition = self::providerRuntimeValidatedRequirements($provider)) {
+                if ($condition !== null) {
                     $match .= "\n                ...(($condition) ? [";
                     $match .= "\n                $provider::class, // $package";
                     $match .= "\n                ] : []),";
@@ -150,6 +179,9 @@ final class Plugin implements PluginInterface, EventSubscriberInterface {
         $package->setAutoload($autoload);
     }
 
+    /**
+     * @param class-string $provider
+     */
     private static function providerRuntimeValidatedRequirements(string $provider): ?string {
         // The current implementation is suboptimal if multiple runtime validated requirements are specified
         // - should check all hashes of not satisfied requirements before calling ::isSatisfied()
@@ -189,23 +221,43 @@ final class Plugin implements PluginInterface, EventSubscriberInterface {
 
     /**
      * @return array<class-string, array<class-string, string>>
+     *
+     * @internal
      */
-    private function serviceProviders(Composer $composer, IOInterface $io): array {
+    public static function serviceProviders(Composer $composer, IOInterface $io, bool $includeDependencies = true, bool $devMode = true): array {
         $mappings = [];
-        $this->serviceProvidersFromExtraSpi($composer->getPackage(), $mappings);
-        $this->serviceProvidersFromAutoloadFiles($composer->getPackage(), $mappings, self::getCwd(), $io);
-        foreach ($composer->getRepositoryManager()->getLocalRepository()->getPackages() as $package) {
-            $this->serviceProvidersFromExtraSpi($package, $mappings);
+        self::serviceProvidersFromExtraSpi($composer->getPackage(), $mappings);
+        self::serviceProvidersFromAutoloadFiles($composer->getPackage(), $mappings, self::getCwd(), $io);
 
-            if (($installPath = $composer->getInstallationManager()->getInstallPath($package)) !== null) {
-                $this->serviceProvidersFromAutoloadFiles($package, $mappings, $installPath, $io);
+        if ($includeDependencies) {
+            foreach (self::packages($composer, $devMode) as $package) {
+                self::serviceProvidersFromExtraSpi($package, $mappings);
+
+                if (($installPath = $composer->getInstallationManager()->getInstallPath($package)) !== null) {
+                    self::serviceProvidersFromAutoloadFiles($package, $mappings, $installPath, $io);
+                }
             }
         }
 
         return $mappings;
     }
 
-    private function serviceProvidersFromExtraSpi(PackageInterface $package, array &$mappings): void {
+    /**
+     * @return array<PackageInterface>
+     */
+    private static function packages(Composer $composer, bool $devMode): array {
+        $repository = $composer->getRepositoryManager()->getLocalRepository();
+        $packages = $repository->getCanonicalPackages();
+        if ($devMode) {
+            return $packages;
+        }
+
+        $devPackageNames = $repository->getDevPackageNames();
+
+        return array_filter($packages, static fn(PackageInterface $package): bool => !in_array($package->getName(), $devPackageNames, true));
+    }
+
+    private static function serviceProvidersFromExtraSpi(PackageInterface $package, array &$mappings): void {
         foreach ($package->getExtra()['spi'] ?? [] as $service => $providers) {
             $providers = (array) $providers;
             $mappings[$service] ??= [];
@@ -213,7 +265,7 @@ final class Plugin implements PluginInterface, EventSubscriberInterface {
         }
     }
 
-    private function serviceProvidersFromAutoloadFiles(PackageInterface $package, array &$mappings, string $installPath, IOInterface $io): void {
+    private static function serviceProvidersFromAutoloadFiles(PackageInterface $package, array &$mappings, string $installPath, IOInterface $io): void {
         $autoloadFiles = $package->getAutoload()['files'] ?? [];
         $spiAutoloadFiles = $package->getExtra()['spi-config']['autoload-files'] ?? false ?: [];
         $spiPruneAutoloadFiles = $package->getExtra()['spi-config']['prune-autoload-files'] ?? null;
@@ -225,7 +277,9 @@ final class Plugin implements PluginInterface, EventSubscriberInterface {
             $spiPruneAutoloadFiles = $spiAutoloadFiles;
         }
 
-        $includeFile = (static fn(string $file) => require $file)->bindTo(null, null);
+        /** @psalm-suppress UnresolvableInclude */
+        $includeFile = (static fn(string $file): mixed => require $file)->bindTo(null, null);
+        assert($includeFile !== null);
         foreach ($spiAutoloadFiles as $index => $file) {
             $io->debug(sprintf('Loading service providers from "%s" (%s)', $file, $package->getPrettyString()));
 
@@ -236,7 +290,7 @@ final class Plugin implements PluginInterface, EventSubscriberInterface {
 
             foreach ($includedProviders as $service => $providers) {
                 $mappings[$service] ??= [];
-                $mappings[$service] += array_fill_keys($providers, $package->getPrettyString() . ' (' . json_encode($file, flags: JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . ')');
+                $mappings[$service] += array_fill_keys($providers, $package->getPrettyString() . ' (' . json_encode($file, flags: JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . ')');
             }
         }
 
@@ -245,7 +299,7 @@ final class Plugin implements PluginInterface, EventSubscriberInterface {
             $io->debug(sprintf('Pruning autoload.files (%s): %s', $package->getPrettyString(), implode(', ', $spiPruneAutoloadFiles)));
 
             $autoload = $package->getAutoload();
-            $autoload['files'] = array_diff($autoloadFiles, $spiPruneAutoloadFiles);
+            $autoload['files'] = array_values(array_diff($autoloadFiles, $spiPruneAutoloadFiles));
             $package->setAutoload($autoload);
         }
     }
